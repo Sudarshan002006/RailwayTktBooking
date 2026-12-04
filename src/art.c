@@ -940,6 +940,89 @@ void art_logo(StrBuf *b) {
 
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Happy customer (after booking) and "no data" scenes - animated SVG  */
+/* ------------------------------------------------------------------ */
+
+static void art_happy(StrBuf *b) {
+    int i;
+    static const char *col[] = {"#f25c19", "#2f7bf6", "#12a150", "#f5b301", "#8a5cf6", "#e5484d"};
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 300\"><style>"
+        ".fl{animation:fl 3.2s ease-in infinite}@keyframes fl{0%{transform:translateY(-30px) rotate(0);opacity:0}"
+        "12%{opacity:1}100%{transform:translateY(300px) rotate(540deg);opacity:0}}"
+        ".bn{animation:bn 1.3s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}"
+        "@keyframes bn{50%{transform:translateY(-12px)}}"
+        ".ar{animation:wv 1s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}"
+        "@keyframes wv{50%{transform:rotate(-14deg)}}"
+        ".tk{animation:tk 2.2s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 50%}"
+        "@keyframes tk{50%{transform:rotate(6deg) translateY(-5px)}}"
+        ".st{animation:st 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 50%}"
+        "@keyframes st{50%{transform:scale(1.4);opacity:.5}}"
+        "@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style>"
+        "<ellipse cx=\"200\" cy=\"272\" rx=\"130\" ry=\"14\" fill=\"#0c1222\" opacity=\".08\"/>"
+        "<circle cx=\"200\" cy=\"150\" r=\"112\" fill=\"#e8f0ff\"/>");
+    /* confetti */
+    for (i = 0; i < 18; i++) {
+        double x = 24 + i * 20.5;
+        sb_printf(b, "<rect class=\"fl\" x=\"%.1f\" y=\"0\" width=\"%d\" height=\"%d\" fill=\"%s\" style=\"animation-delay:%.2fs;"
+                     "animation-duration:%.1fs\"/>", x, 6 + i % 3 * 2, 10 + i % 4 * 2, col[i % 6], (i * 0.37) - 3.0 > 0 ? (i * 0.37) - 3.0 : i * 0.19,
+                  2.6 + (i % 5) * 0.35);
+    }
+    sb_puts(b, "<g class=\"bn\">"
+        /* legs and shoes */
+        "<rect x=\"180\" y=\"200\" width=\"16\" height=\"62\" rx=\"7\" fill=\"#28303f\"/><rect x=\"204\" y=\"200\" width=\"16\" height=\"62\" rx=\"7\" fill=\"#28303f\"/>"
+        "<ellipse cx=\"184\" cy=\"264\" rx=\"15\" ry=\"7\" fill=\"#0c1222\"/><ellipse cx=\"216\" cy=\"264\" rx=\"15\" ry=\"7\" fill=\"#0c1222\"/>"
+        /* body */
+        "<path d=\"M168 128c0-14 10-22 32-22s32 8 32 22v80h-64z\" fill=\"#2f7bf6\"/>"
+        "<path d=\"M185 106l15 22 15-22z\" fill=\"#fff\"/>"
+        /* left arm holding the shopping bag */
+        "<path d=\"M170 132c-16 12-24 32-18 50\" stroke=\"#2f7bf6\" stroke-width=\"15\" stroke-linecap=\"round\" fill=\"none\"/>"
+        "<circle cx=\"152\" cy=\"184\" r=\"8\" fill=\"#f1c7a1\"/>"
+        "<path d=\"M126 186h46l-4 44h-38z\" fill=\"#f25c19\"/><path d=\"M138 186c0-14 22-14 22 0\" stroke=\"#a83a07\" stroke-width=\"4\" fill=\"none\"/>"
+        "<rect x=\"140\" y=\"200\" width=\"18\" height=\"6\" fill=\"#fff\" opacity=\".8\"/>"
+        /* head */
+        "<circle cx=\"200\" cy=\"82\" r=\"26\" fill=\"#f1c7a1\"/>"
+        "<path d=\"M173 78c0-22 14-30 28-30s27 8 27 30c-8-12-18-16-28-16s-18 4-27 16z\" fill=\"#1b1f2a\"/>"
+        "<circle cx=\"190\" cy=\"84\" r=\"3\" fill=\"#1b1f2a\"/><circle cx=\"210\" cy=\"84\" r=\"3\" fill=\"#1b1f2a\"/>"
+        "<path d=\"M189 94q11 12 22 0\" stroke=\"#a83a07\" stroke-width=\"3.5\" stroke-linecap=\"round\" fill=\"none\"/>"
+        "<circle cx=\"184\" cy=\"93\" r=\"5\" fill=\"#ff8f70\" opacity=\".5\"/><circle cx=\"216\" cy=\"93\" r=\"5\" fill=\"#ff8f70\" opacity=\".5\"/>"
+        "</g>"
+        /* waving right arm with the ticket */
+        "<g class=\"ar\"><path d=\"M230 132c18-10 30-30 28-52\" stroke=\"#2f7bf6\" stroke-width=\"15\" stroke-linecap=\"round\" fill=\"none\"/>"
+        "<circle cx=\"258\" cy=\"76\" r=\"8\" fill=\"#f1c7a1\"/></g>"
+        "<g class=\"tk\"><rect x=\"246\" y=\"36\" width=\"58\" height=\"34\" rx=\"4\" fill=\"#fff\" stroke=\"#2f7bf6\" stroke-width=\"2.5\"/>"
+        "<rect x=\"246\" y=\"36\" width=\"58\" height=\"10\" fill=\"#2f7bf6\"/><rect x=\"252\" y=\"52\" width=\"28\" height=\"4\" fill=\"#0c1222\"/>"
+        "<rect x=\"252\" y=\"60\" width=\"18\" height=\"3\" fill=\"#9aa4b5\"/><circle cx=\"294\" cy=\"58\" r=\"4\" fill=\"#12a150\"/></g>"
+        /* sparkles */
+        "<path class=\"st\" d=\"M96 70l4 10 10 4-10 4-4 10-4-10-10-4 10-4z\" fill=\"#f5b301\"/>"
+        "<path class=\"st\" style=\"animation-delay:.5s\" d=\"M312 150l3 8 8 3-8 3-3 8-3-8-8-3 8-3z\" fill=\"#f25c19\"/>"
+        "<path class=\"st\" style=\"animation-delay:1s\" d=\"M84 170l3 7 7 3-7 3-3 7-3-7-7-3 7-3z\" fill=\"#2f7bf6\"/></svg>");
+}
+
+static void art_nodata(StrBuf *b) {
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 260\"><style>"
+        ".mg{animation:mg 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 50%}"
+        "@keyframes mg{0%,100%{transform:translate(0,0) rotate(0)}25%{transform:translate(-46px,6px) rotate(-8deg)}"
+        "75%{transform:translate(40px,-8px) rotate(8deg)}}"
+        ".dt{animation:dt 1.4s ease-in-out infinite}@keyframes dt{0%,100%{opacity:.2}50%{opacity:1}}"
+        ".zz{animation:zz 2.8s ease-in-out infinite}@keyframes zz{0%{transform:translate(0,0);opacity:0}30%{opacity:1}100%{transform:translate(18px,-34px);opacity:0}}"
+        "@media(prefers-reduced-motion:reduce){*{animation:none!important}}</style>"
+        "<ellipse cx=\"200\" cy=\"228\" rx=\"140\" ry=\"12\" fill=\"#0c1222\" opacity=\".07\"/>"
+        "<rect x=\"96\" y=\"96\" width=\"208\" height=\"124\" rx=\"6\" fill=\"#fff\" stroke=\"#cfd8e8\" stroke-width=\"3\"/>"
+        "<rect x=\"96\" y=\"96\" width=\"208\" height=\"28\" rx=\"6\" fill=\"#e8f0ff\"/>"
+        "<circle cx=\"114\" cy=\"110\" r=\"4.5\" fill=\"#f25c19\"/><circle cx=\"130\" cy=\"110\" r=\"4.5\" fill=\"#f5b301\"/><circle cx=\"146\" cy=\"110\" r=\"4.5\" fill=\"#12a150\"/>"
+        "<rect x=\"116\" y=\"142\" width=\"110\" height=\"8\" rx=\"4\" fill=\"#e3e8f2\"/><rect x=\"116\" y=\"160\" width=\"150\" height=\"8\" rx=\"4\" fill=\"#e3e8f2\"/>"
+        "<rect x=\"116\" y=\"178\" width=\"80\" height=\"8\" rx=\"4\" fill=\"#e3e8f2\"/>"
+        "<circle class=\"dt\" cx=\"236\" cy=\"205\" r=\"4\" fill=\"#2f7bf6\"/><circle class=\"dt\" style=\"animation-delay:.25s\" cx=\"250\" cy=\"205\" r=\"4\" fill=\"#2f7bf6\"/>"
+        "<circle class=\"dt\" style=\"animation-delay:.5s\" cx=\"264\" cy=\"205\" r=\"4\" fill=\"#2f7bf6\"/>"
+        "<g class=\"mg\"><circle cx=\"200\" cy=\"150\" r=\"34\" fill=\"#2f7bf6\" fill-opacity=\".08\" stroke=\"#0c1222\" stroke-width=\"7\"/>"
+        "<path d=\"M224 176l30 32\" stroke=\"#0c1222\" stroke-width=\"11\" stroke-linecap=\"round\"/>"
+        "<path d=\"M186 160q14-10 28 0\" stroke=\"#0c1222\" stroke-width=\"4\" stroke-linecap=\"round\" fill=\"none\"/>"
+        "<circle cx=\"188\" cy=\"142\" r=\"4\" fill=\"#0c1222\"/><circle cx=\"212\" cy=\"142\" r=\"4\" fill=\"#0c1222\"/></g>"
+        "<text class=\"zz\" x=\"282\" y=\"92\" font-family=\"Georgia,serif\" font-size=\"26\" fill=\"#2f7bf6\">?</text>"
+        "<text class=\"zz\" style=\"animation-delay:1.4s\" x=\"108\" y=\"86\" font-family=\"Georgia,serif\" font-size=\"22\" fill=\"#f25c19\">?</text></svg>");
+}
+
 int art_render(const char *name, StrBuf *b) {
     if (strcmp(name, "sky") == 0)    { art_sky(b);    return 1; }
     if (strcmp(name, "clouds") == 0) { art_clouds(b); return 1; }
@@ -947,6 +1030,8 @@ int art_render(const char *name, StrBuf *b) {
     if (strcmp(name, "tear") == 0)   { art_tear(b);   return 1; }
     if (strcmp(name, "train") == 0)  { art_train(b);  return 1; }
     if (strcmp(name, "logo") == 0)   { art_logo(b);   return 1; }
+    if (strcmp(name, "happy") == 0)  { art_happy(b);  return 1; }
+    if (strcmp(name, "nodata") == 0) { art_nodata(b); return 1; }
     if (strncmp(name, "city-", 5) == 0 && name[5] != '\0' && strlen(name) < 40) {
         char slug[40];
         art_slug(name + 5, slug, sizeof(slug));

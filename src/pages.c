@@ -45,7 +45,7 @@
 #define YATRA "<span lang=\"hi\">&#2358;&#2369;&#2349; &#2351;&#2366;&#2340;&#2381;&#2352;&#2366;</span>"
 
 /* Bump when the generated artwork changes, so browsers fetch the new pictures */
-#define ART_V "3"
+#define ART_V "4"
 
 /* Shorthands for writing into the response body */
 #define S(s)      sb_puts(&res->body, (s))
@@ -415,7 +415,9 @@ static void page_head(App *a, Request *req, Response *res, const char *title, in
     E(title);
     P(DOT APP_NAME "</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"/art/logo.svg?v=" ART_V "\">"
       "<link rel=\"stylesheet\" href=\"/style.css?v=%lx\">", g_css_ver);
-    P("</head><body><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
+    S("</head><body><div class=\"pageload\" aria-hidden=\"true\"><div class=\"luma\"><span></span><span></span></div>"
+      "<p>Opening page&hellip;</p></div>");
+    P("<header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
       "<a class=\"logo\" href=\"/\" aria-label=\"RailTkt home\">", over ? " over" : "");
     brand(res);
     S("</a><details class=\"menu\"><summary aria-label=\"Menu\">");
@@ -483,6 +485,11 @@ static void flash(Request *req, Response *res) {
     else if (strcmp(m, "toggled") == 0)  text = "Train status updated.";
     if (text != NULL) {
         P("<div class=\"alert info\">%s</div>", text);
+    }
+    if (strcmp(m, "booked") == 0) {
+        S("<div class=\"card celebrate\"><img src=\"/art/happy.svg?v=" ART_V "\" alt=\"\" width=\"400\" height=\"300\">"
+          "<div><h2>Yay, you&rsquo;re all set!</h2><p class=\"sub\">Your seat is booked. Download the PDF below, "
+          "pack your bags and have a <b>Shubh Yatra</b>.</p></div></div>");
     }
 }
 
@@ -1210,8 +1217,7 @@ static void page_search(App *a, Request *req, Response *res) {
             found++;
         }
         if (found == 0) {
-            S("<div class=\"card empty\">");
-            city_img(res, to, NULL);
+            S("<div class=\"card empty\"><img class=\"nodata\" src=\"/art/nodata.svg?v=" ART_V "\" alt=\"\" width=\"400\" height=\"260\">");
             S("<h2>No trains on this day</h2><p class=\"sub\">Try another date from the strip above, a different "
               "class, or browse the full timetable.</p><a class=\"btn ghost\" href=\"/trains\">Open timetable</a></div>");
         } else {
@@ -1816,9 +1822,7 @@ static void page_mybookings(App *a, Request *req, Response *res) {
         }
     }
     if (n == 0) {
-        S("<div class=\"card empty\">");
-        luma(res);
-        city_img(res, "Agra", NULL);
+        S("<div class=\"card empty\"><img class=\"nodata\" src=\"/art/nodata.svg?v=" ART_V "\" alt=\"\" width=\"400\" height=\"260\">");
         S("<h2>No trips yet</h2><p class=\"sub\">Your tickets show up here after you book &mdash; with the PDF, "
           "live status and one-tap cancellation.</p><div class=\"row\" style=\"justify-content:center\">"
           "<a class=\"btn\" href=\"/\">Find a train</a><a class=\"btn ghost\" href=\"/trains\">Browse timetable</a></div></div>");
