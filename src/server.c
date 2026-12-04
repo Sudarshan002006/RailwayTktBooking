@@ -3,6 +3,10 @@
  * Works with Winsock on Windows and BSD sockets on Linux/macOS.
  * One request per connection, handled one at a time (no threads needed).
  */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L   /* socket, select and mkdir on Linux with -std=c99 */
+#endif
+
 #include "server.h"
 #include "auth.h"
 
@@ -73,14 +77,21 @@ static void send_response(sock_t s, Response *res) {
         return;
     }
     sb_printf(&h, "HTTP/1.1 %d %s\r\n", res->status, status_text(res->status));
-    sb_puts(&h, "Content-Type: text/html; charset=UTF-8\r\n");
+    sb_printf(&h, "Content-Type: %s\r\n", res->ctype ? res->ctype : "text/html; charset=UTF-8");
     sb_printf(&h, "Content-Length: %lu\r\n", (unsigned long)res->body.len);
-    sb_puts(&h, "Cache-Control: no-store\r\n"
-                "X-Content-Type-Options: nosniff\r\n"
+    if (res->cache_secs > 0) {
+        sb_printf(&h, "Cache-Control: public, max-age=%d\r\n", res->cache_secs);
+    } else {
+        sb_puts(&h, "Cache-Control: no-store\r\n");
+    }
+    if (res->disposition[0] != '\0') {
+        sb_printf(&h, "Content-Disposition: %s\r\n", res->disposition);
+    }
+    sb_puts(&h, "X-Content-Type-Options: nosniff\r\n"
                 "X-Frame-Options: DENY\r\n"
                 "Referrer-Policy: same-origin\r\n"
                 "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
-                "img-src data:; form-action 'self'; base-uri 'none'\r\n"
+                "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n"
                 "Connection: close\r\n");
     if (res->location[0] != '\0') {
         sb_printf(&h, "Location: %s\r\n", res->location);
@@ -242,6 +253,12 @@ static void handle_connection(App *app, sock_t s) {
         cookie_sid(cookies, req.sid, sizeof(req.sid));
         req.user = auth_session_user(app, req.sid);
     }
+    {
+        char proto[16];
+        if (header_value(buf, (size_t)head_len, "X-Forwarded-Proto", proto, sizeof(proto))) {
+            req.https = strcmp(proto, "https") == 0;
+        }
+    }
 
     handle_request(app, &req, &res);
     if (res.body.error) {
@@ -268,7 +285,7 @@ static void set_timeouts(sock_t s, int seconds) {
 #endif
 }
 
-int server_run(App *app, int port) {
+int server_run(App *app, int port, int public_bind) {
     sock_t srv;
     struct sockaddr_in addr;
     int yes = 1;
@@ -281,6 +298,10 @@ int server_run(App *app, int port) {
     }
 #endif
     signal(SIGINT, on_sigint);
+    signal(SIGTERM, on_sigint);     /* cloud hosts stop containers with SIGTERM */
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);       /* a closed browser tab must not kill us */
+#endif
 
     srv = socket(AF_INET, SOCK_STREAM, 0);
     if (srv == BAD_SOCK) {
@@ -294,7 +315,7 @@ int server_run(App *app, int port) {
 #endif
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   /* only this computer */
+    addr.sin_addr.s_addr = htonl(public_bind ? INADDR_ANY : INADDR_LOOPBACK);
     addr.sin_port = htons((unsigned short)port);
 
     if (bind(srv, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(srv, 32) != 0) {
@@ -306,7 +327,11 @@ int server_run(App *app, int port) {
         return -1;
     }
 
-    printf("\n  %s is running  ->  open http://localhost:%d in your browser\n", APP_NAME, port);
+    if (public_bind) {
+        printf("\n  %s is listening on port %d (all network interfaces)\n", APP_NAME, port);
+    } else {
+        printf("\n  %s is running  ->  open http://localhost:%d in your browser\n", APP_NAME, port);
+    }
     printf("  Press Ctrl+C to stop.\n\n");
     fflush(stdout);
 

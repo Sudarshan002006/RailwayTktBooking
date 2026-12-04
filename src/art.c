@@ -1,0 +1,561 @@
+/*
+ * art.c - Procedural SVG artwork, generated entirely by C.
+ *
+ * Clouds use SVG's fractal-noise filter (feTurbulence) shaped by a colour
+ * matrix; stars, hills and the torn sky edge are placed with a small
+ * pseudo-random generator so every picture is repeatable.
+ */
+#include "art.h"
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#define SVG_OPEN(b, w, h) sb_printf((b), \
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\" " \
+    "preserveAspectRatio=\"xMidYMid slice\">", (w), (h))
+
+/* ------------------------------------------------------------------ */
+/* Repeatable pseudo-random numbers                                    */
+/* ------------------------------------------------------------------ */
+
+static unsigned long g_seed = 1;
+
+static void rnd_seed(unsigned long s) { g_seed = s ? s : 1; }
+
+static double rnd(void) {                     /* 0.0 .. 1.0 */
+    g_seed = g_seed * 1103515245UL + 12345UL;
+    return (double)((g_seed >> 16) & 0x7fff) / 32767.0;
+}
+
+static double rnd_range(double lo, double hi) { return lo + (hi - lo) * rnd(); }
+
+static unsigned long hash_str(const char *s) {
+    unsigned long h = 5381;
+    for (; *s != '\0'; s++) {
+        h = h * 33 + (unsigned char)*s;
+    }
+    return h;
+}
+
+void art_slug(const char *station, char *out, size_t n) {
+    size_t o = 0;
+    int dash = 0;
+    for (; station != NULL && *station != '\0' && o + 1 < n; station++) {
+        unsigned char c = (unsigned char)*station;
+        if (isalnum(c)) {
+            out[o++] = (char)tolower(c);
+            dash = 0;
+        } else if (!dash && o > 0) {
+            out[o++] = '-';
+            dash = 1;
+        }
+    }
+    while (o > 0 && out[o - 1] == '-') {
+        o--;
+    }
+    out[o] = '\0';
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared pieces                                                       */
+/* ------------------------------------------------------------------ */
+
+/* Cloud filters: a soft blue-grey shadow layer and a bright white layer */
+static void cloud_filters(StrBuf *b, int w, int h, int seed, double freq_x, double freq_y,
+                          double density) {
+    sb_printf(b,
+        "<filter id=\"cs\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\"%.4f %.4f\" numOctaves=\"6\" seed=\"%d\" stitchTiles=\"stitch\"/>"
+        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 .62 0 0 0 0 .70 0 0 0 0 .83 %.2f 0 0 0 %.2f\"/>"
+        "<feOffset dy=\"14\"/><feGaussianBlur stdDeviation=\"7\"/></filter>",
+        w, h, freq_x, freq_y, seed, density, -density * 0.46);
+    sb_printf(b,
+        "<filter id=\"cw\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\"%.4f %.4f\" numOctaves=\"6\" seed=\"%d\" stitchTiles=\"stitch\"/>"
+        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 %.2f 0 0 0 %.2f\"/>"
+        "<feGaussianBlur stdDeviation=\".7\"/></filter>",
+        w, h, freq_x, freq_y, seed, density, -density * 0.49);
+}
+
+/* Rolling hills: a closed path from x=0 to x=w with gentle random bumps */
+static void hills(StrBuf *b, int w, int h, double base, double amp, int bumps, const char *fill) {
+    int i;
+    double step = (double)w / bumps;
+    double prev_y = base;
+    sb_printf(b, "<path fill=\"%s\" d=\"M0 %d L0 %.1f", fill, h, base);
+    for (i = 1; i <= bumps; i++) {
+        double x = step * i;
+        double y = base - amp * (0.4 + 0.6 * rnd());
+        sb_printf(b, " Q%.1f %.1f %.1f %.1f", x - step / 2, y - amp * 0.35, x, (y + prev_y) / 2 + amp * 0.2);
+        prev_y = y;
+    }
+    sb_printf(b, " L%d %d Z\"/>", w, h);
+}
+
+static void stars(StrBuf *b, int w, int h, int count, int twinkle) {
+    int i;
+    for (i = 0; i < count; i++) {
+        double x = rnd_range(0, w);
+        double y = rnd_range(0, h);
+        double r = rnd() < 0.92 ? rnd_range(0.4, 1.2) : rnd_range(1.3, 2.2);
+        double o = rnd_range(0.35, 1.0);
+        if (i < twinkle) {
+            sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"#fff\" opacity=\"%.2f\">"
+                         "<animate attributeName=\"opacity\" values=\"%.2f;.15;%.2f\" dur=\"%.1fs\" "
+                         "begin=\"%.1fs\" repeatCount=\"indefinite\"/></circle>",
+                      x, y, r + 0.3, o, o, o, rnd_range(2.5, 6), rnd_range(0, 5));
+        } else {
+            sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"#fff\" opacity=\"%.2f\"/>", x, y, r, o);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Sky (hero background)                                               */
+/* ------------------------------------------------------------------ */
+
+static void art_sky(StrBuf *b) {
+    rnd_seed(42);
+    SVG_OPEN(b, 1600, 900);
+    sb_puts(b, "<defs>"
+        "<linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#1f6fd1\"/><stop offset=\".45\" stop-color=\"#5fa3e8\"/>"
+        "<stop offset=\".8\" stop-color=\"#b9d9f4\"/><stop offset=\"1\" stop-color=\"#e9f3fb\"/></linearGradient>"
+        "<radialGradient id=\"sun\" cx=\".76\" cy=\".24\" r=\".42\">"
+        "<stop offset=\"0\" stop-color=\"#fffbe8\" stop-opacity=\".95\"/>"
+        "<stop offset=\".18\" stop-color=\"#fff1c2\" stop-opacity=\".55\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></radialGradient>"
+        "<linearGradient id=\"mg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\".25\"/>"
+        "<stop offset=\".55\" stop-color=\"#fff\" stop-opacity=\".9\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"1\"/></linearGradient>"
+        "<mask id=\"m\"><rect width=\"1600\" height=\"900\" fill=\"url(#mg)\"/></mask>");
+    cloud_filters(b, 1600, 900, 7, 0.0026, 0.0068, 3.3);
+    sb_puts(b, "</defs><rect width=\"1600\" height=\"900\" fill=\"url(#g)\"/>"
+        "<rect width=\"1600\" height=\"900\" fill=\"url(#sun)\"/>"
+        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"900\" filter=\"url(#cs)\"/>"
+        "<rect width=\"1600\" height=\"900\" filter=\"url(#cw)\"/></g>");
+    hills(b, 1600, 900, 760, 70, 9, "#9fbfdc");
+    hills(b, 1600, 900, 800, 55, 12, "#7fa6c9");
+    hills(b, 1600, 900, 835, 40, 16, "#5f88ad");
+    sb_puts(b, "</svg>");
+}
+
+/* Transparent, horizontally tileable cloud layer that the page slides along */
+static void art_clouds(StrBuf *b) {
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1600 500\" "
+               "preserveAspectRatio=\"none\"><defs>");
+    cloud_filters(b, 1600, 500, 19, 0.0030, 0.0090, 2.6);
+    sb_puts(b, "<linearGradient id=\"f\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+        "<stop offset=\".35\" stop-color=\"#fff\" stop-opacity=\"1\"/>"
+        "<stop offset=\".8\" stop-color=\"#fff\" stop-opacity=\"1\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>"
+        "<mask id=\"m\"><rect width=\"1600\" height=\"500\" fill=\"url(#f)\"/></mask></defs>"
+        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"500\" filter=\"url(#cs)\"/>"
+        "<rect width=\"1600\" height=\"500\" filter=\"url(#cw)\"/></g></svg>");
+}
+
+/* ------------------------------------------------------------------ */
+/* Night sky                                                           */
+/* ------------------------------------------------------------------ */
+
+static void night_defs(StrBuf *b, int w, int h) {
+    sb_printf(b, "<linearGradient id=\"n\" x1=\"0\" y1=\"0\" x2=\".3\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#03050f\"/><stop offset=\".55\" stop-color=\"#0b1330\"/>"
+        "<stop offset=\"1\" stop-color=\"#1d2a5c\"/></linearGradient>"
+        "<filter id=\"neb\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\".0016 .0032\" numOctaves=\"5\" seed=\"3\"/>"
+        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 .48 0 0 0 0 .42 0 0 0 0 .92 1.4 0 0 0 -.62\"/></filter>",
+        w, h);
+}
+
+static void art_night(StrBuf *b) {
+    rnd_seed(2024);
+    SVG_OPEN(b, 1600, 900);
+    sb_puts(b, "<defs>");
+    night_defs(b, 1600, 900);
+    sb_puts(b, "</defs><rect width=\"1600\" height=\"900\" fill=\"url(#n)\"/>"
+               "<rect width=\"1600\" height=\"900\" filter=\"url(#neb)\" opacity=\".55\"/>");
+    stars(b, 1600, 900, 420, 40);
+    sb_puts(b, "<circle cx=\"1290\" cy=\"170\" r=\"46\" fill=\"#f4f1e6\"/>"
+               "<circle cx=\"1310\" cy=\"158\" r=\"44\" fill=\"#0a1230\" opacity=\".93\"/>");
+    hills(b, 1600, 900, 800, 60, 10, "#0a1028");
+    sb_puts(b, "</svg>");
+}
+
+/* ------------------------------------------------------------------ */
+/* Torn paper: daylight sky ripping open into a starry night (CTA)     */
+/* ------------------------------------------------------------------ */
+
+static void art_tear(StrBuf *b) {
+    double y;
+    double pts_x[80];
+    double pts_y[80];
+    int n = 0;
+    int i;
+
+    rnd_seed(77);
+    for (y = -20; y <= 620 && n < 80; y += 13) {
+        pts_x[n] = 900 + 70 * sin(y / 95.0) + 30 * sin(y / 31.0) + rnd_range(-12, 12);
+        pts_y[n] = y;
+        n++;
+    }
+    SVG_OPEN(b, 1600, 600);
+    sb_puts(b, "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#2a78d6\"/><stop offset=\"1\" stop-color=\"#a9d0f2\"/></linearGradient>");
+    cloud_filters(b, 1600, 600, 11, 0.0035, 0.0080, 3.0);
+    night_defs(b, 1600, 600);
+    sb_puts(b, "<clipPath id=\"c\"><path d=\"M1600 -20");
+    for (i = 0; i < n; i++) {
+        sb_printf(b, " L%.1f %.1f", pts_x[i], pts_y[i]);
+    }
+    sb_puts(b, " L1600 620 Z\"/></clipPath>"
+        "<filter id=\"sh\"><feDropShadow dx=\"-6\" dy=\"0\" stdDeviation=\"6\" flood-opacity=\".35\"/></filter>"
+        "</defs><rect width=\"1600\" height=\"600\" fill=\"url(#g)\"/>"
+        "<rect width=\"1600\" height=\"600\" filter=\"url(#cs)\"/><rect width=\"1600\" height=\"600\" filter=\"url(#cw)\"/>"
+        "<g clip-path=\"url(#c)\"><rect width=\"1600\" height=\"600\" fill=\"url(#n)\"/>"
+        "<rect width=\"1600\" height=\"600\" filter=\"url(#neb)\" opacity=\".6\"/>");
+    stars(b, 1600, 600, 300, 30);
+    sb_puts(b, "</g><path filter=\"url(#sh)\" fill=\"none\" stroke=\"#f8f6f0\" stroke-width=\"9\" "
+               "stroke-linejoin=\"round\" d=\"M");
+    for (i = 0; i < n; i++) {
+        sb_printf(b, "%s%.1f %.1f", i ? " L" : "", pts_x[i] - 2, pts_y[i]);
+    }
+    sb_puts(b, "\"/></svg>");
+}
+
+/* ------------------------------------------------------------------ */
+/* Modern high-speed train (side view, facing right)                   */
+/* ------------------------------------------------------------------ */
+
+static void art_train(StrBuf *b) {
+    int i;
+    const int coaches = 6;
+    const int cw = 180;
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1220 124\">"
+        "<defs><linearGradient id=\"body\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\".6\" stop-color=\"#eef2f7\"/>"
+        "<stop offset=\"1\" stop-color=\"#cfd8e3\"/></linearGradient>"
+        "<linearGradient id=\"glass\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#1d2b4a\"/><stop offset=\"1\" stop-color=\"#34507f\"/></linearGradient></defs>");
+    /* pantograph */
+    sb_puts(b, "<path d=\"M380 22 L400 6 L430 6 M400 6 L420 22\" stroke=\"#56627a\" stroke-width=\"2.5\" fill=\"none\"/>");
+    /* body with aerodynamic nose */
+    sb_puts(b, "<path fill=\"url(#body)\" stroke=\"#b8c3d1\" stroke-width=\"1\" "
+               "d=\"M6 24 Q6 20 12 20 L1085 20 C1140 20 1186 46 1212 78 Q1218 88 1206 92 L6 92 Z\"/>");
+    /* livery stripes */
+    sb_puts(b, "<path fill=\"#2f7bf6\" d=\"M6 68 L1170 68 C1186 72 1200 78 1210 86 L6 86 Z\"/>"
+               "<path fill=\"#f25c19\" d=\"M6 62 L1150 62 L1166 67 L6 67 Z\"/>");
+    for (i = 0; i < coaches; i++) {
+        int x = 6 + i * cw;
+        /* window band and door */
+        sb_printf(b, "<rect x=\"%d\" y=\"32\" width=\"%d\" height=\"20\" rx=\"5\" fill=\"url(#glass)\"/>", x + 14, cw - 52);
+        sb_printf(b, "<rect x=\"%d\" y=\"30\" width=\"14\" height=\"52\" rx=\"2\" fill=\"#dde4ee\" stroke=\"#aab6c6\"/>", x + cw - 30);
+        sb_printf(b, "<rect x=\"%d\" y=\"34\" width=\"8\" height=\"16\" rx=\"2\" fill=\"#3a5683\"/>", x + cw - 27);
+        if (i > 0) {
+            sb_printf(b, "<rect x=\"%d\" y=\"22\" width=\"3\" height=\"70\" fill=\"#9aa8ba\"/>", x - 2);
+        }
+        /* bogies */
+        sb_printf(b, "<rect x=\"%d\" y=\"92\" width=\"44\" height=\"8\" rx=\"3\" fill=\"#2a3346\"/>"
+                     "<circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/><circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/>"
+                     "<circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/><circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/>",
+                  x + 18, x + 29, x + 51, x + 29, x + 51);
+        sb_printf(b, "<rect x=\"%d\" y=\"92\" width=\"44\" height=\"8\" rx=\"3\" fill=\"#2a3346\"/>"
+                     "<circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/><circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/>"
+                     "<circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/><circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/>",
+                  x + cw - 70, x + cw - 59, x + cw - 37, x + cw - 59, x + cw - 37);
+    }
+    /* cab windscreen, headlight, skirt */
+    sb_puts(b, "<path fill=\"url(#glass)\" d=\"M1092 28 C1132 30 1166 50 1182 66 L1118 66 Q1098 50 1092 28 Z\"/>"
+               "<ellipse cx=\"1200\" cy=\"84\" rx=\"7\" ry=\"3.5\" fill=\"#fff6c9\"/>"
+               "<rect x=\"6\" y=\"92\" width=\"1196\" height=\"4\" fill=\"#3b4559\"/>"
+               "<text x=\"560\" y=\"60\" font-family=\"Arial,Helvetica,sans-serif\" font-size=\"9\" "
+               "font-weight=\"700\" fill=\"#7a8aa3\" letter-spacing=\"3\">RAILTKT EXPRESS</text></svg>");
+}
+
+/* ------------------------------------------------------------------ */
+/* City scenes                                                         */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    const char *top;
+    const char *mid;
+    const char *low;
+    const char *sun;
+    const char *far;
+    const char *ink;      /* landmark silhouette */
+    const char *ground;
+    int night;
+} Palette;
+
+static const Palette PALETTES[] = {
+    {"#f7b267", "#f79d65", "#fde4c3", "#fff3d6", "#e39a7b", "#5a2f3e", "#3d2230", 0},  /* sunset   */
+    {"#3f8fe0", "#89c2f2", "#e8f4fd", "#ffffff", "#9cc3e4", "#26405f", "#1e3348", 0},  /* noon     */
+    {"#2b1b4f", "#a8467a", "#f6a35b", "#ffe1b0", "#7a3a6a", "#1c1230", "#140c22", 0},  /* dusk     */
+    {"#070c22", "#1a2a5e", "#3b4f8f", "#f4f1e6", "#24356b", "#04060f", "#03040b", 1},  /* night    */
+    {"#ffd1b3", "#ffb4a2", "#fff0e6", "#fffaf0", "#e8a598", "#6b3a4a", "#4a2633", 0}   /* dawn     */
+};
+
+static void ground_and_track(StrBuf *b, const Palette *p) {
+    int x;
+    sb_printf(b, "<rect y=\"400\" width=\"800\" height=\"100\" fill=\"%s\"/>", p->ground);
+    sb_printf(b, "<g opacity=\".55\" stroke=\"%s\" stroke-width=\"3\">", p->night ? "#3b4f8f" : "#ffffff");
+    for (x = -10; x < 810; x += 22) {
+        sb_printf(b, "<line x1=\"%d\" y1=\"440\" x2=\"%d\" y2=\"452\"/>", x, x - 4);
+    }
+    sb_puts(b, "</g>");
+    sb_printf(b, "<rect y=\"438\" width=\"800\" height=\"2.5\" fill=\"%s\" opacity=\".8\"/>"
+                 "<rect y=\"450\" width=\"800\" height=\"2.5\" fill=\"%s\" opacity=\".8\"/>",
+              p->night ? "#6b7fbf" : "#ffffff", p->night ? "#6b7fbf" : "#ffffff");
+}
+
+static void windows_grid(StrBuf *b, double x, double y, double w, double h, const Palette *p) {
+    double wx;
+    double wy;
+    if (!p->night) {
+        return;
+    }
+    for (wy = y + 8; wy < y + h - 8; wy += 14) {
+        for (wx = x + 6; wx < x + w - 8; wx += 12) {
+            if (rnd() < 0.45) {
+                sb_printf(b, "<rect x=\"%.1f\" y=\"%.1f\" width=\"5\" height=\"6\" fill=\"#ffd77a\" opacity=\".85\"/>", wx, wy);
+            }
+        }
+    }
+}
+
+static void towers(StrBuf *b, double x0, double x1, double hmin, double hmax, const Palette *p, double opacity) {
+    double x = x0;
+    sb_printf(b, "<g fill=\"%s\" opacity=\"%.2f\">", p->ink, opacity);
+    while (x < x1) {
+        double w = rnd_range(28, 62);
+        double h = rnd_range(hmin, hmax);
+        sb_printf(b, "<rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"%.1f\"/>", x, 400 - h, w, h);
+        if (rnd() < 0.3) {
+            sb_printf(b, "<rect x=\"%.1f\" y=\"%.1f\" width=\"3\" height=\"22\"/>", x + w / 2, 400 - h - 22);
+        }
+        sb_puts(b, "</g>");
+        windows_grid(b, x, 400 - h, w, h, p);
+        sb_printf(b, "<g fill=\"%s\" opacity=\"%.2f\">", p->ink, opacity);
+        x += w + rnd_range(2, 10);
+    }
+    sb_puts(b, "</g>");
+}
+
+static void onion_dome(StrBuf *b, double cx, double base, double r, double hgt) {
+    sb_printf(b, "<path d=\"M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f Z\"/>"
+                 "<rect x=\"%.1f\" y=\"%.1f\" width=\"2.5\" height=\"%.1f\"/>",
+              cx - r, base,
+              cx - r * 1.35, base - hgt * 0.55, cx - r * 0.25, base - hgt * 0.8, cx, base - hgt,
+              cx + r * 0.25, base - hgt * 0.8, cx + r * 1.35, base - hgt * 0.55, cx + r, base,
+              cx - 1.2, base - hgt - r * 0.5, r * 0.5);
+}
+
+static void taj_mahal(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    int i;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    sb_printf(b, "<rect x=\"%.0f\" y=\"370\" width=\"440\" height=\"30\"/>", cx - 220);
+    sb_printf(b, "<path fill-rule=\"evenodd\" d=\"M%.0f 370 V282 H%.0f V370 Z "
+                 "M%.0f 370 V318 A24 30 0 0 1 %.0f 318 V370 Z\"/>",
+              cx - 120, cx + 120, cx - 24, cx + 24);
+    sb_printf(b, "<rect x=\"%.0f\" y=\"262\" width=\"120\" height=\"22\"/>", cx - 60);
+    onion_dome(b, cx, 264, 62, 118);
+    onion_dome(b, cx - 92, 284, 20, 42);
+    onion_dome(b, cx + 92, 284, 20, 42);
+    for (i = -1; i <= 1; i += 2) {
+        double mx = cx + i * 196;
+        sb_printf(b, "<rect x=\"%.1f\" y=\"230\" width=\"12\" height=\"140\"/>"
+                     "<rect x=\"%.1f\" y=\"262\" width=\"18\" height=\"4\"/><rect x=\"%.1f\" y=\"300\" width=\"18\" height=\"4\"/>",
+                  mx - 6, mx - 9, mx - 9);
+        onion_dome(b, mx, 232, 9, 22);
+    }
+    sb_puts(b, "</g>");
+    /* reflecting pool */
+    sb_printf(b, "<rect x=\"%.0f\" y=\"402\" width=\"36\" height=\"98\" fill=\"%s\" opacity=\".35\"/>",
+              cx - 18, p->sun);
+}
+
+static void india_gate(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    sb_printf(b, "<path fill-rule=\"evenodd\" d=\"M%.0f 400 V200 H%.0f V400 Z M%.0f 400 V292 A42 48 0 0 1 %.0f 292 V400 Z\"/>",
+              cx - 82, cx + 82, cx - 42, cx + 42);
+    sb_printf(b, "<rect x=\"%.0f\" y=\"184\" width=\"196\" height=\"18\"/><rect x=\"%.0f\" y=\"166\" width=\"140\" height=\"20\"/>"
+                 "<rect x=\"%.0f\" y=\"150\" width=\"84\" height=\"18\"/>",
+              cx - 98, cx - 70, cx - 42);
+    sb_printf(b, "<ellipse cx=\"%.0f\" cy=\"150\" rx=\"30\" ry=\"12\"/>", cx);
+    sb_puts(b, "</g>");
+    sb_printf(b, "<rect x=\"%.0f\" y=\"236\" width=\"110\" height=\"8\" fill=\"%s\" opacity=\".35\"/>", cx - 55, p->sun);
+}
+
+static void gateway(StrBuf *b, const Palette *p) {
+    const double cx = 420;
+    int i;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    sb_printf(b, "<path fill-rule=\"evenodd\" d=\"M%.0f 400 V246 H%.0f V400 Z M%.0f 400 V306 A36 44 0 0 1 %.0f 306 V400 Z\"/>",
+              cx - 120, cx + 120, cx - 36, cx + 36);
+    for (i = -1; i <= 1; i += 2) {
+        double tx = cx + i * 104;
+        sb_printf(b, "<rect x=\"%.0f\" y=\"206\" width=\"30\" height=\"44\"/>", tx - 15);
+        onion_dome(b, tx, 208, 15, 34);
+    }
+    sb_printf(b, "<rect x=\"%.0f\" y=\"234\" width=\"170\" height=\"14\"/>", cx - 85);
+    sb_puts(b, "</g>");
+}
+
+static void hawa_mahal(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    int tier;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    for (tier = 0; tier < 6; tier++) {
+        double w = 330 - tier * 48;
+        double y = 400 - (tier + 1) * 38;
+        sb_printf(b, "<rect x=\"%.1f\" y=\"%.1f\" width=\"%.1f\" height=\"40\"/>", cx - w / 2, y, w);
+        sb_printf(b, "<path d=\"M%.1f %.1f Q%.1f %.1f %.1f %.1f Z\"/>", cx - 16, y, cx, y - 20, cx + 16, y);
+    }
+    sb_puts(b, "</g>");
+    for (tier = 0; tier < 6; tier++) {
+        double w = 330 - tier * 48;
+        double y = 400 - (tier + 1) * 38;
+        double x;
+        for (x = cx - w / 2 + 10; x < cx + w / 2 - 12; x += 20) {
+            sb_printf(b, "<path d=\"M%.1f %.1f v-12 a5 5 0 0 1 10 0 v12 Z\" fill=\"%s\" opacity=\"%.2f\"/>",
+                      x, y + 30, p->sun, p->night ? 0.75 : 0.35);
+        }
+    }
+}
+
+static void gopuram(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    int tier;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    for (tier = 0; tier < 8; tier++) {
+        double w = 190 - tier * 18;
+        double y = 400 - (tier + 1) * 30;
+        sb_printf(b, "<path d=\"M%.1f %.1f L%.1f %.1f L%.1f %.1f L%.1f %.1f Z\"/>",
+                  cx - w / 2, y + 30, cx - w / 2 + 6, y, cx + w / 2 - 6, y, cx + w / 2, y + 30);
+    }
+    sb_printf(b, "<rect x=\"%.0f\" y=\"132\" width=\"60\" height=\"30\" rx=\"14\"/>", cx - 30);
+    sb_printf(b, "<rect x=\"%.0f\" y=\"116\" width=\"4\" height=\"18\"/><rect x=\"%.0f\" y=\"116\" width=\"4\" height=\"18\"/>"
+                 "<rect x=\"%.0f\" y=\"116\" width=\"4\" height=\"18\"/>", cx - 20, cx - 2, cx + 16);
+    sb_puts(b, "</g>");
+}
+
+static void howrah_bridge(StrBuf *b, const Palette *p) {
+    int i;
+    sb_printf(b, "<g stroke=\"%s\" stroke-width=\"5\" fill=\"none\">", p->ink);
+    sb_puts(b, "<path d=\"M40 360 L230 360 L250 180 L270 360 L530 360 L550 180 L570 360 L760 360\"/>"
+               "<path d=\"M250 180 Q400 300 550 180\"/><path d=\"M40 360 Q140 230 250 180\"/>"
+               "<path d=\"M550 180 Q660 230 760 360\"/>");
+    for (i = 0; i < 26; i++) {
+        double x = 60 + i * 27;
+        sb_printf(b, "<line x1=\"%.0f\" y1=\"360\" x2=\"%.0f\" y2=\"%.0f\" stroke-width=\"2\"/>",
+                  x, x + 13, x < 250 ? 360 - (x - 40) * 0.85 : x > 550 ? 360 - (760 - x) * 0.85 : 252.0);
+    }
+    sb_puts(b, "</g>");
+    sb_printf(b, "<rect x=\"30\" y=\"356\" width=\"740\" height=\"10\" fill=\"%s\"/>", p->ink);
+}
+
+static void bengaluru(StrBuf *b, const Palette *p) {
+    int i;
+    towers(b, 150, 650, 110, 240, p, 1.0);
+    sb_printf(b, "<g fill=\"%s\">", p->ground);
+    for (i = 0; i < 14; i++) {
+        double x = 20 + i * 57 + rnd_range(-8, 8);
+        double r = rnd_range(18, 34);
+        sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.1f\"/><rect x=\"%.1f\" y=\"%.1f\" width=\"5\" height=\"30\"/>",
+                  x, 392 - r, r, x - 2.5, 392 - r);
+    }
+    sb_puts(b, "</g>");
+}
+
+static void sea(StrBuf *b, const Palette *p) {
+    int i;
+    sb_printf(b, "<rect y=\"360\" width=\"800\" height=\"40\" fill=\"%s\" opacity=\".55\"/>", p->far);
+    sb_printf(b, "<g stroke=\"%s\" stroke-width=\"2\" opacity=\".5\" fill=\"none\">", p->sun);
+    for (i = 0; i < 10; i++) {
+        double x = rnd_range(0, 760);
+        double y = rnd_range(368, 395);
+        sb_printf(b, "<path d=\"M%.1f %.1f q10 -5 20 0 t20 0\"/>", x, y);
+    }
+    sb_puts(b, "</g>");
+}
+
+static void art_city(StrBuf *b, const char *slug) {
+    unsigned long h = hash_str(slug);
+    const Palette *p;
+    int pi;
+
+    /* Some cities get a fixed mood, the rest are picked from the name */
+    if (strcmp(slug, "agra") == 0) pi = 0;
+    else if (strcmp(slug, "new-delhi") == 0) pi = 2;
+    else if (strcmp(slug, "mumbai-central") == 0) pi = 3;
+    else if (strcmp(slug, "jaipur") == 0) pi = 4;
+    else if (strcmp(slug, "bengaluru") == 0) pi = 1;
+    else if (strcmp(slug, "chennai-central") == 0) pi = 0;
+    else if (strcmp(slug, "howrah") == 0) pi = 2;
+    else pi = (int)(h % 5);
+    p = &PALETTES[pi];
+    rnd_seed(h);
+
+    SVG_OPEN(b, 800, 500);
+    sb_printf(b, "<defs><linearGradient id=\"s\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+                 "<stop offset=\"0\" stop-color=\"%s\"/><stop offset=\".6\" stop-color=\"%s\"/>"
+                 "<stop offset=\"1\" stop-color=\"%s\"/></linearGradient>"
+                 "<radialGradient id=\"glow\" cx=\".5\" cy=\".5\" r=\".5\">"
+                 "<stop offset=\"0\" stop-color=\"%s\" stop-opacity=\".7\"/>"
+                 "<stop offset=\"1\" stop-color=\"%s\" stop-opacity=\"0\"/></radialGradient></defs>",
+              p->top, p->mid, p->low, p->sun, p->sun);
+    sb_puts(b, "<rect width=\"800\" height=\"500\" fill=\"url(#s)\"/>");
+    if (p->night) {
+        stars(b, 800, 330, 140, 18);
+    }
+    {
+        double sx = rnd_range(140, 660);
+        double sy = rnd_range(90, 170);
+        sb_printf(b, "<circle cx=\"%.0f\" cy=\"%.0f\" r=\"120\" fill=\"url(#glow)\"/>"
+                     "<circle cx=\"%.0f\" cy=\"%.0f\" r=\"%d\" fill=\"%s\" opacity=\".95\"/>",
+                  sx, sy, sx, sy, p->night ? 26 : 38, p->sun);
+    }
+    hills(b, 800, 500, 360, 60, 6, p->far);
+
+    if (strcmp(slug, "agra") == 0) taj_mahal(b, p);
+    else if (strcmp(slug, "new-delhi") == 0) { towers(b, 0, 800, 40, 120, p, 0.35); india_gate(b, p); }
+    else if (strcmp(slug, "mumbai-central") == 0) { towers(b, 0, 800, 90, 230, p, 0.55); sea(b, p); gateway(b, p); }
+    else if (strcmp(slug, "jaipur") == 0) hawa_mahal(b, p);
+    else if (strcmp(slug, "chennai-central") == 0) { sea(b, p); gopuram(b, p); }
+    else if (strcmp(slug, "howrah") == 0) { sea(b, p); howrah_bridge(b, p); }
+    else if (strcmp(slug, "bengaluru") == 0) bengaluru(b, p);
+    else { towers(b, 60, 740, 60, 200, p, 0.9); }
+
+    ground_and_track(b, p);
+    sb_puts(b, "</svg>");
+}
+
+/* ------------------------------------------------------------------ */
+
+int art_render(const char *name, StrBuf *b) {
+    if (strcmp(name, "sky") == 0)    { art_sky(b);    return 1; }
+    if (strcmp(name, "clouds") == 0) { art_clouds(b); return 1; }
+    if (strcmp(name, "night") == 0)  { art_night(b);  return 1; }
+    if (strcmp(name, "tear") == 0)   { art_tear(b);   return 1; }
+    if (strcmp(name, "train") == 0)  { art_train(b);  return 1; }
+    if (strncmp(name, "city-", 5) == 0 && name[5] != '\0' && strlen(name) < 40) {
+        char slug[40];
+        art_slug(name + 5, slug, sizeof(slug));
+        if (slug[0] == '\0') {
+            return 0;
+        }
+        art_city(b, slug);
+        return 1;
+    }
+    return 0;
+}

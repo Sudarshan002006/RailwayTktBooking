@@ -3,6 +3,10 @@
  * Files are written to a temporary file first and then renamed, so a crash
  * while saving never leaves a half-written data file behind.
  */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L   /* socket, select and mkdir on Linux with -std=c99 */
+#endif
+
 #include "store.h"
 #include "auth.h"
 #include "rail.h"
@@ -12,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -300,6 +305,40 @@ static int load_bookings(App *app) {
     return 0;
 }
 
+/* Logged-in sessions survive a restart, so nobody is logged out mid-booking */
+static void load_sessions(App *app) {
+    char path[256];
+    char line[256];
+    FILE *fp;
+    int slot = 0;
+    time_t now = time(NULL);
+
+    path_of(app, "sessions.txt", path, sizeof(path));
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        return;
+    }
+    while (fgets(line, sizeof(line), fp) != NULL && slot < MAX_SESSIONS) {
+        char *f[5];
+        int u;
+        long exp;
+        strip_eol(line);
+        if (line[0] != 'S' || split(line, f, 5) != 4 || strlen(f[1]) != 64) {
+            continue;
+        }
+        u = auth_find_user(app, f[2]);
+        exp = strtol(f[3], NULL, 10);
+        if (u < 0 || exp <= (long)now) {
+            continue;
+        }
+        str_copy(app->sessions[slot].token, sizeof(app->sessions[slot].token), f[1]);
+        app->sessions[slot].user = u;
+        app->sessions[slot].expires = (time_t)exp;
+        slot++;
+    }
+    fclose(fp);
+}
+
 int store_load(App *app) {
     int fresh_trains;
     int fresh_users;
@@ -308,6 +347,7 @@ int store_load(App *app) {
     fresh_trains = load_trains(app);
     fresh_users = load_users(app);
     load_bookings(app);
+    load_sessions(app);
 
     if (fresh_trains == 1 && app->ntrains == 0) {
         seed_trains(app);
@@ -315,8 +355,14 @@ int store_load(App *app) {
     }
     if (fresh_users == 1 && app->nusers == 0) {
         char err[160];
-        if (auth_register(app, "admin", "Station Master", "admin123", 1, err, sizeof(err)) >= 0) {
-            printf("First run: admin account created  ->  username: admin   password: admin123\n");
+        const char *pw = getenv("ADMIN_PASSWORD");
+        int custom = pw != NULL && auth_password_ok(pw, err, sizeof(err));
+        if (!custom) {
+            pw = "admin123";
+        }
+        if (auth_register(app, "admin", "Station Master", pw, 1, err, sizeof(err)) >= 0) {
+            printf("First run: admin account created  ->  username: admin   password: %s\n",
+                   custom ? "(from ADMIN_PASSWORD)" : "admin123");
             printf("           Log in and change this password from the Account page.\n");
         }
     }
@@ -380,5 +426,18 @@ int store_save(App *app) {
         }
     }
     rc |= commit_tmp(app, "bookings.txt", tmp, fp);
+
+    fp = open_tmp(app, "sessions.txt", tmp, sizeof(tmp));
+    if (fp == NULL) {
+        return -1;
+    }
+    fprintf(fp, "# S|token|username|expires (logins that survive a restart)\n");
+    for (i = 0; i < MAX_SESSIONS; i++) {
+        const Session *s = &app->sessions[i];
+        if (s->user >= 0 && s->user < app->nusers && s->expires > time(NULL)) {
+            fprintf(fp, "S|%s|%s|%ld\n", s->token, app->users[s->user].username, (long)s->expires);
+        }
+    }
+    rc |= commit_tmp(app, "sessions.txt", tmp, fp);
     return rc ? -1 : 0;
 }

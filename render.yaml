@@ -1,0 +1,10 @@
+# One-click deploy on Render (https://render.com): New + > Blueprint > pick this repo.
+services:
+  - type: web
+    name: railtkt
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: ADMIN_PASSWORD   # password for the 'admin' account, asked for at deploy time
+        sync: false
