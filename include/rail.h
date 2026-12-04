@@ -23,6 +23,8 @@ int  journey_minutes(const Train *t);
 Inventory *rail_inventory(App *app, const char *train, const char *date,
                           const char *cls, int create);
 int rail_free_seats(App *app, const Train *t, int ci, const char *date);
+int rail_presold_count(const Train *t, int ci, const char *date);
+int rail_seat_presold(const Train *t, int ci, const char *date, int seat);
 int rail_wl_count(App *app, const Train *t, int ci, const char *date);
 
 /* Validation */

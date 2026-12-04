@@ -118,7 +118,9 @@ static void city_img(Response *res, const char *station, const char *extra) {
 static const char *station_code(const char *name) {
     static const char *map[][2] = {
         {"New Delhi", "NDLS"}, {"Mumbai Central", "MMCT"}, {"Bengaluru", "SBC"}, {"Howrah", "HWH"},
-        {"Chennai Central", "MAS"}, {"Jaipur", "JP"}, {"Agra", "AGC"}, {"Pune", "PUNE"}, {"Nagpur", "NGP"}
+        {"Chennai Central", "MAS"}, {"Jaipur", "JP"}, {"Agra", "AGC"}, {"Pune", "PUNE"}, {"Nagpur", "NGP"},
+        {"Hyderabad", "HYB"}, {"Ahmedabad", "ADI"}, {"Lucknow", "LKO"}, {"Varanasi", "BSB"}, {"Amritsar", "ASR"},
+        {"Kochi", "ERS"}, {"Goa", "MAO"}, {"Bhopal", "BPL"}, {"Chandigarh", "CDG"}, {"Patna", "PNBE"}
     };
     static char buf[8];
     size_t i;
@@ -548,6 +550,11 @@ static void seat_map(App *a, Response *res, const Train *t, int ci, const char *
         int s = n->bk->pax[n->pi].seat;
         if (s >= 1 && s <= seats) {
             occ[s] = (mine != NULL && n->bk == mine) ? 2 : 1;
+        }
+    }
+    for (i = 1; i <= seats; i++) {
+        if (occ[i] == 0 && rail_seat_presold(t, ci, date, i)) {
+            occ[i] = 1;                 /* sold at a station counter */
         }
     }
     S("<div class=\"legend\"><span>Available</span><span class=\"x\">Booked</span>");
@@ -2213,8 +2220,9 @@ static void page_admin_chart(App *a, Request *req, Response *res) {
         int k;
 
         P("<div class=\"card\"><div class=\"spread\"><h2 style=\"margin:0\">%s</h2><span class=\"muted\">"
-          "%d / %d berths booked" DOT "%d / %d on waiting list</span></div>",
-          class_label(t->cls[ci].code), iv ? iv->ccount : 0, t->cls[ci].seats, iv ? iv->wcount : 0, WL_LIMIT);
+          "%d online + %d counter / %d berths" DOT "%d / %d on waiting list</span></div>",
+          class_label(t->cls[ci].code), iv ? iv->ccount : 0, rail_presold_count(t, ci, date),
+          t->cls[ci].seats, iv ? iv->wcount : 0, WL_LIMIT);
         S("<div class=\"grid2\" style=\"margin-top:20px\"><div class=\"tbl\"><h3>Confirmed &mdash; singly linked list "
           "(head &rarr; tail, sorted by berth)</h3>");
         if (iv == NULL || iv->confirmed == NULL) {

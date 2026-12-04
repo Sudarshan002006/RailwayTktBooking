@@ -11,6 +11,10 @@ other programming language.
 ## Features
 
 **Passengers**
+- **44 trains across 18 cities** (Delhi, Mumbai, Bengaluru, Howrah, Chennai, Hyderabad, Pune, Ahmedabad, Lucknow,
+  Varanasi, Amritsar, Kochi, Goa, Bhopal, Chandigarh, Patna, Jaipur, Agra), bookable **three months (92 days) ahead**
+- Realistic occupancy: every train, date and class already has berths sold at station counters (busier at
+  weekends and month-ends), so availability differs day to day and popular trains go to waiting list
 - Search trains between stations by date, with live availability per class (AVAILABLE n / WL n / REGRET)
 - A 7-day date strip and a running-days indicator for every train
 - Book up to 6 passengers, review the fare, then confirm and get a 10-digit PNR
@@ -33,7 +37,7 @@ other programming language.
 - Artwork drawn by the program as SVG (`src/art.c`):
   - procedural sky and cloud scenes, and a twinkling starry night
   - a modern train
-  - a scene for each city with its landmark: Taj Mahal (Agra), India Gate (New Delhi), Gateway arch (Mumbai), Hawa Mahal (Jaipur), temple gopuram (Chennai), Howrah Bridge, Bengaluru skyline
+  - a scene for each city with its landmark: Taj Mahal (Agra), India Gate (New Delhi), Gateway arch (Mumbai), Hawa Mahal (Jaipur), temple gopuram (Chennai), Howrah Bridge, Charminar (Hyderabad), Golden Temple (Amritsar), Bengaluru skyline
 - Animations with no JavaScript:
   - drifting clouds, a slowly zooming sky and a train gliding across the hero
   - headline words rising into place, scroll-reveal sections and counters that count up
@@ -57,7 +61,8 @@ gcc -std=c99 -Wall -Wextra -Wpedantic -O2 -Iinclude src/*.c -o railtkt -lm
 
 Or run `make` and then `make run`. Open **http://localhost:8080**.
 
-On first run the program creates a starter timetable of 14 trains and an
+On first run the program creates a starter timetable of 44 trains (new starter trains are also
+added automatically to an existing install) and an
 admin account: username **admin**, password **admin123**. Change the password
 from the Account page.
 
@@ -83,6 +88,14 @@ deploy it straight from GitHub. The program reads these settings:
 
 **Railway / Koyeb / Fly.io:** create a new service from this GitHub repo. They
 detect the `Dockerfile` automatically. For Fly.io, run `fly launch` in the repo.
+
+**Keeping it awake (no cold starts):** Render's free plan sleeps after 15 idle minutes.
+`.github/workflows/keepalive.yml` visits the site every 10 minutes so it never sleeps. After the first
+deploy, add a repository variable named `SITE_URL` with your Render link (Settings → Secrets and
+variables → Actions → Variables). One always-on service fits inside Render's 750 free hours a month.
+
+**Automatic checks:** `.github/workflows/ci.yml` compiles the code on Linux with warnings treated as errors,
+runs a smoke test (pages, booking, PDF) and builds and starts the Docker image on every push.
 
 **Keeping data on a host:** free plans wipe the disk when the service
 restarts or redeploys. To keep bookings, attach a persistent disk or volume
@@ -122,6 +135,7 @@ data/           created at runtime: trains.txt, users.txt, bookings.txt, session
 | Singly linked list of `Inventory` | `App.inv` | One node per (train, date, class) |
 | **Sorted singly linked list** of `SeatNode` | `Inventory.confirmed` | Confirmed passengers in berth order. The first gap is the lowest free berth. |
 | **FIFO queue** (front/rear pointers) | `Inventory.wfront / wrear` | Waiting list: enqueue at the rear, promote from the front |
+| Hash-based demand model | `rail_seat_presold()` | Repeatable counter-sold berths per train/date/class, with no stored rows |
 | Array of `User`, table of `Session` | `App.users`, `App.sessions` | Accounts and logins |
 
 **Cancellation algorithm**
@@ -129,6 +143,12 @@ data/           created at runtime: trains.txt, users.txt, bookings.txt, session
 2. Dequeue the node at the front of the waiting queue.
 3. Give it the freed berth and insert it into the sorted confirmed list.
 4. Renumber the remaining waiting positions (WL 1, WL 2, ...).
+
+## Adding a real database later
+
+Every read and write of saved data goes through `src/store.c` (`store_load` / `store_save`). To move
+to a database, replace those two functions. The rest of the program works on the in-memory lists and
+queues and does not need to change.
 
 ## Refund rules
 

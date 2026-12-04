@@ -464,6 +464,39 @@ static void howrah_bridge(StrBuf *b, const Palette *p) {
     sb_printf(b, "<rect x=\"30\" y=\"356\" width=\"740\" height=\"10\" fill=\"%s\"/>", p->ink);
 }
 
+static void charminar(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    int i;
+    sb_printf(b, "<g fill=\"%s\">", p->ink);
+    sb_printf(b, "<path fill-rule=\"evenodd\" d=\"M%.0f 400 V250 H%.0f V400 Z M%.0f 400 V322 A40 50 0 0 1 %.0f 322 V400 Z\"/>",
+              cx - 120, cx + 120, cx - 40, cx + 40);
+    sb_printf(b, "<rect x=\"%.0f\" y=\"228\" width=\"220\" height=\"24\"/><rect x=\"%.0f\" y=\"212\" width=\"180\" height=\"18\"/>",
+              cx - 110, cx - 90);
+    onion_dome(b, cx, 214, 26, 46);
+    for (i = 0; i < 4; i++) {
+        double mx = cx + (i < 2 ? -1 : 1) * (i % 2 ? 96 : 132);
+        sb_printf(b, "<rect x=\"%.1f\" y=\"150\" width=\"18\" height=\"250\"/>"
+                     "<rect x=\"%.1f\" y=\"205\" width=\"26\" height=\"5\"/><rect x=\"%.1f\" y=\"255\" width=\"26\" height=\"5\"/>",
+                  mx - 9, mx - 13, mx - 13);
+        onion_dome(b, mx, 152, 12, 30);
+    }
+    sb_puts(b, "</g>");
+}
+
+static void golden_temple(StrBuf *b, const Palette *p) {
+    const double cx = 400;
+    sb_printf(b, "<rect y=\"360\" width=\"800\" height=\"40\" fill=\"%s\" opacity=\".6\"/>", p->far);
+    sb_printf(b, "<g fill=\"#e0a526\"><rect x=\"%.0f\" y=\"290\" width=\"180\" height=\"70\"/>"
+                 "<rect x=\"%.0f\" y=\"262\" width=\"130\" height=\"30\"/>", cx - 90, cx - 65);
+    onion_dome(b, cx, 264, 40, 76);
+    onion_dome(b, cx - 78, 292, 9, 22);
+    onion_dome(b, cx + 78, 292, 9, 22);
+    sb_puts(b, "</g>");
+    sb_printf(b, "<rect x=\"%.0f\" y=\"362\" width=\"180\" height=\"36\" fill=\"#e0a526\" opacity=\".35\"/>"
+                 "<rect x=\"0\" y=\"356\" width=\"%.0f\" height=\"8\" fill=\"%s\"/><rect x=\"%.0f\" y=\"356\" width=\"%.0f\" "
+                 "height=\"8\" fill=\"%s\"/>", cx - 90, cx - 90, p->ink, cx + 90, 800 - cx - 90, p->ink);
+}
+
 static void bengaluru(StrBuf *b, const Palette *p) {
     int i;
     towers(b, 150, 650, 110, 240, p, 1.0);
@@ -502,6 +535,8 @@ static void art_city(StrBuf *b, const char *slug) {
     else if (strcmp(slug, "bengaluru") == 0) pi = 1;
     else if (strcmp(slug, "chennai-central") == 0) pi = 0;
     else if (strcmp(slug, "howrah") == 0) pi = 2;
+    else if (strcmp(slug, "hyderabad") == 0) pi = 0;
+    else if (strcmp(slug, "amritsar") == 0) pi = 3;
     else pi = (int)(h % 5);
     p = &PALETTES[pi];
     rnd_seed(h);
@@ -534,6 +569,8 @@ static void art_city(StrBuf *b, const char *slug) {
     else if (strcmp(slug, "chennai-central") == 0) { sea(b, p); gopuram(b, p); }
     else if (strcmp(slug, "howrah") == 0) { sea(b, p); howrah_bridge(b, p); }
     else if (strcmp(slug, "bengaluru") == 0) bengaluru(b, p);
+    else if (strcmp(slug, "hyderabad") == 0) { towers(b, 0, 800, 50, 140, p, 0.35); charminar(b, p); }
+    else if (strcmp(slug, "amritsar") == 0) golden_temple(b, p);
     else { towers(b, 60, 740, 60, 200, p, 0.9); }
 
     ground_and_track(b, p);

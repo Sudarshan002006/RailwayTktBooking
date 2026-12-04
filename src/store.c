@@ -88,6 +88,9 @@ static void seed_train(App *app, const char *no, const char *name, const char *f
     Train t;
     char err[160];
 
+    if (rail_find_train(app, no) != NULL) {
+        return;                       /* already in the timetable */
+    }
     memset(&t, 0, sizeof(t));
     str_copy(t.number, sizeof(t.number), no);
     str_copy(t.name, sizeof(t.name), name);
@@ -136,6 +139,68 @@ static void seed_trains(App *app) {
                "SL", 4, 185, "3A", 2, 520, NULL, 0, 0);
     seed_train(app, "10002", "Taj Demo Express", "Agra", "New Delhi", "18:30", "20:45", 233, "1111111",
                "SL", 4, 185, "3A", 2, 520, NULL, 0, 0);
+
+    /* Wider network: up to three months of bookable journeys on every route */
+    seed_train(app, "12723", "Deccan Capital Express", "New Delhi", "Hyderabad", "06:25", "05:10", 1677, "1111111",
+               "SL", 72, 870, "3A", 64, 2280, "2A", 48, 3300);
+    seed_train(app, "12724", "Deccan Capital Express", "Hyderabad", "New Delhi", "06:00", "04:45", 1677, "1111111",
+               "SL", 72, 870, "3A", 64, 2280, "2A", 48, 3300);
+    seed_train(app, "12123", "Sahyadri Intercity", "Mumbai Central", "Pune", "07:15", "10:25", 192, "1111111",
+               "CC", 78, 455, "2S", 108, 140, NULL, 0, 0);
+    seed_train(app, "12124", "Sahyadri Intercity", "Pune", "Mumbai Central", "18:10", "21:20", 192, "1111111",
+               "CC", 78, 455, "2S", 108, 140, NULL, 0, 0);
+    seed_train(app, "12009", "Sabarmati Intercity", "Mumbai Central", "Ahmedabad", "06:20", "12:45", 491, "1111110",
+               "CC", 78, 990, "2S", 108, 255, NULL, 0, 0);
+    seed_train(app, "12010", "Sabarmati Intercity", "Ahmedabad", "Mumbai Central", "14:40", "21:05", 491, "1111110",
+               "CC", 78, 990, "2S", 108, 255, NULL, 0, 0);
+    seed_train(app, "12429", "Awadh Night Superfast", "New Delhi", "Lucknow", "22:30", "06:45", 511, "1111111",
+               "SL", 72, 395, "3A", 64, 1020, "2A", 48, 1450);
+    seed_train(app, "12430", "Awadh Night Superfast", "Lucknow", "New Delhi", "22:05", "06:20", 511, "1111111",
+               "SL", 72, 395, "3A", 64, 1020, "2A", 48, 1450);
+    seed_train(app, "12559", "Kashi Vishwanath Express", "New Delhi", "Varanasi", "18:40", "07:00", 764, "1111111",
+               "SL", 72, 520, "3A", 64, 1385, "2A", 48, 1980);
+    seed_train(app, "12560", "Kashi Vishwanath Express", "Varanasi", "New Delhi", "17:20", "05:45", 764, "1111111",
+               "SL", 72, 520, "3A", 64, 1385, "2A", 48, 1980);
+    seed_train(app, "12013", "Golden Temple Intercity", "New Delhi", "Amritsar", "16:30", "22:40", 449, "1111111",
+               "CC", 78, 870, "2S", 108, 200, NULL, 0, 0);
+    seed_train(app, "12014", "Golden Temple Intercity", "Amritsar", "New Delhi", "05:00", "11:10", 449, "1111111",
+               "CC", 78, 870, "2S", 108, 200, NULL, 0, 0);
+    seed_train(app, "16525", "Malabar Night Express", "Bengaluru", "Kochi", "21:00", "07:25", 586, "1111111",
+               "SL", 72, 410, "3A", 64, 1080, "2A", 48, 1530);
+    seed_train(app, "16526", "Malabar Night Express", "Kochi", "Bengaluru", "19:45", "06:10", 586, "1111111",
+               "SL", 72, 410, "3A", 64, 1080, "2A", 48, 1530);
+    seed_train(app, "10111", "Goa Seaside Express", "Mumbai Central", "Goa", "23:05", "10:45", 588, "1111111",
+               "SL", 72, 420, "3A", 64, 1110, "2A", 48, 1580);
+    seed_train(app, "10112", "Goa Seaside Express", "Goa", "Mumbai Central", "18:00", "05:40", 588, "1111111",
+               "SL", 72, 420, "3A", 64, 1110, "2A", 48, 1580);
+    seed_train(app, "12155", "Lakes City Superfast", "New Delhi", "Bhopal", "20:40", "05:55", 702, "1111111",
+               "SL", 72, 470, "3A", 64, 1230, "2A", 48, 1745);
+    seed_train(app, "12156", "Lakes City Superfast", "Bhopal", "New Delhi", "21:15", "06:30", 702, "1111111",
+               "SL", 72, 470, "3A", 64, 1230, "2A", 48, 1745);
+    seed_train(app, "12045", "Chandigarh Intercity", "New Delhi", "Chandigarh", "07:40", "11:05", 245, "1111111",
+               "CC", 78, 590, "2S", 108, 150, NULL, 0, 0);
+    seed_train(app, "12046", "Chandigarh Intercity", "Chandigarh", "New Delhi", "18:05", "21:30", 245, "1111111",
+               "CC", 78, 590, "2S", 108, 150, NULL, 0, 0);
+    seed_train(app, "12309", "Magadh Capital Express", "New Delhi", "Patna", "17:35", "05:40", 1001, "1111111",
+               "SL", 72, 590, "3A", 64, 1530, "2A", 48, 2180);
+    seed_train(app, "12310", "Magadh Capital Express", "Patna", "New Delhi", "19:00", "07:10", 1001, "1111111",
+               "SL", 72, 590, "3A", 64, 1530, "2A", 48, 2180);
+    seed_train(app, "12759", "Pearl City Express", "Chennai Central", "Hyderabad", "18:00", "06:45", 714, "1111111",
+               "SL", 72, 480, "3A", 64, 1260, "2A", 48, 1790);
+    seed_train(app, "12760", "Pearl City Express", "Hyderabad", "Chennai Central", "17:40", "06:20", 714, "1111111",
+               "SL", 72, 480, "3A", 64, 1260, "2A", 48, 1790);
+    seed_train(app, "13231", "Ganga Valley Express", "Howrah", "Patna", "22:10", "07:00", 532, "1111111",
+               "SL", 72, 380, "3A", 64, 1000, "2A", 48, 1420);
+    seed_train(app, "13232", "Ganga Valley Express", "Patna", "Howrah", "21:30", "06:20", 532, "1111111",
+               "SL", 72, 380, "3A", 64, 1000, "2A", 48, 1420);
+    seed_train(app, "12471", "Heritage Intercity", "Agra", "Jaipur", "06:15", "10:40", 240, "1111111",
+               "CC", 78, 520, "2S", 108, 130, NULL, 0, 0);
+    seed_train(app, "12472", "Heritage Intercity", "Jaipur", "Agra", "16:10", "20:35", 240, "1111111",
+               "CC", 78, 520, "2S", 108, 130, NULL, 0, 0);
+    seed_train(app, "17221", "Deccan Link Express", "Pune", "Hyderabad", "17:15", "04:30", 560, "0101010",
+               "SL", 72, 410, "3A", 64, 1080, NULL, 0, 0);
+    seed_train(app, "17222", "Deccan Link Express", "Hyderabad", "Pune", "18:30", "05:45", 560, "0010101",
+               "SL", 72, 410, "3A", 64, 1080, NULL, 0, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -349,9 +414,14 @@ int store_load(App *app) {
     load_bookings(app);
     load_sessions(app);
 
-    if (fresh_trains == 1 && app->ntrains == 0) {
+    {
+        /* Adds any starter train that is missing (first run, or after an update) */
+        int before = app->ntrains;
         seed_trains(app);
-        printf("First run: created the starter timetable (%d trains).\n", app->ntrains);
+        if (app->ntrains > before) {
+            printf("%s: added %d trains to the timetable (now %d).\n",
+                   fresh_trains == 1 ? "First run" : "Update", app->ntrains - before, app->ntrains);
+        }
     }
     if (fresh_users == 1 && app->nusers == 0) {
         char err[160];

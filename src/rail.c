@@ -273,9 +273,84 @@ Inventory *rail_inventory(App *app, const char *train, const char *date,
     return iv;
 }
 
+/* ------------------------------------------------------------------ */
+/* Counter (pre-sold) bookings                                         */
+/*                                                                     */
+/* Real trains are never empty: many berths are sold at station        */
+/* counters. We model that with a repeatable demand function, so every */
+/* train/date/class has a realistic, stable set of already-sold        */
+/* berths without storing millions of fake passengers.                 */
+/* ------------------------------------------------------------------ */
+
+static unsigned long mix_hash(const char *a, const char *b, const char *c, int n) {
+    unsigned long h = 2166136261UL;
+    const char *parts[3];
+    int i;
+    parts[0] = a;
+    parts[1] = b;
+    parts[2] = c;
+    for (i = 0; i < 3; i++) {
+        const char *p;
+        for (p = parts[i]; *p != '\0'; p++) {
+            h = (h ^ (unsigned char)*p) * 16777619UL;
+        }
+        h = (h ^ '|') * 16777619UL;
+    }
+    h ^= (unsigned long)n * 2654435761UL;
+    h ^= h >> 15;
+    h *= 2246822519UL;
+    h ^= h >> 13;
+    return h & 0xFFFFFFFFUL;
+}
+
+/* Fraction (0..1) of a class already sold at counters on this date */
+static double presold_fill(const Train *t, int ci, const char *date) {
+    const char *code = t->cls[ci].code;
+    double fill;
+    int wd = date_weekday(date);
+    int day = 0;
+    double noise = (mix_hash(t->number, date, code, 0) % 1000) / 1000.0;
+    double popularity = (mix_hash(t->number, "", code, 7) % 1000) / 1000.0;
+
+    if (t->number[0] == '1' && t->number[1] == '0') {
+        return 0.0;                   /* 10xxx demo trains start empty */
+    }
+    if (strcmp(code, "SL") == 0 || strcmp(code, "2S") == 0) fill = 0.58;
+    else if (strcmp(code, "3A") == 0 || strcmp(code, "CC") == 0) fill = 0.52;
+    else if (strcmp(code, "2A") == 0) fill = 0.42;
+    else fill = 0.34;
+    if (wd == 4 || wd == 5 || wd == 6) {
+        fill += 0.22;                 /* Fri / Sat / Sun rush */
+    }
+    if (sscanf(date + 8, "%2d", &day) == 1 && (day <= 3 || day >= 28)) {
+        fill += 0.06;                 /* month-end travel */
+    }
+    fill += (popularity - 0.5) * 0.24 + (noise - 0.5) * 0.40;
+    if (fill < 0.0) fill = 0.0;
+    if (fill > 1.0) fill = 1.0;
+    return fill;
+}
+
+int rail_seat_presold(const Train *t, int ci, const char *date, int seat) {
+    double fill = presold_fill(t, ci, date);
+    if (fill <= 0.0) {
+        return 0;
+    }
+    return (mix_hash(t->number, date, t->cls[ci].code, seat) % 10000) < (unsigned long)(fill * 10000);
+}
+
+int rail_presold_count(const Train *t, int ci, const char *date) {
+    int s;
+    int n = 0;
+    for (s = 1; s <= t->cls[ci].seats; s++) {
+        n += rail_seat_presold(t, ci, date, s);
+    }
+    return n;
+}
+
 int rail_free_seats(App *app, const Train *t, int ci, const char *date) {
     Inventory *iv = rail_inventory(app, t->number, date, t->cls[ci].code, 0);
-    return t->cls[ci].seats - (iv ? iv->ccount : 0);
+    return t->cls[ci].seats - rail_presold_count(t, ci, date) - (iv ? iv->ccount : 0);
 }
 
 int rail_wl_count(App *app, const Train *t, int ci, const char *date) {
@@ -285,17 +360,25 @@ int rail_wl_count(App *app, const Train *t, int ci, const char *date) {
 
 #define NODE_SEAT(n) ((n)->bk->pax[(n)->pi].seat)
 
-/* Walk the sorted list and return the first gap (lowest free seat), 0 if full */
-static int lowest_free_seat(const Inventory *iv, int capacity) {
-    const SeatNode *n;
-    int expect = 1;
-    for (n = iv->confirmed; n != NULL; n = n->next) {
-        if (NODE_SEAT(n) != expect) {
-            break;
+/*
+ * Lowest berth that is neither in the (sorted) confirmed list nor sold at a
+ * counter. One pass: the list pointer only moves forward. Returns 0 if full.
+ */
+static int lowest_free_seat(const Train *t, int ci, const Inventory *iv) {
+    const SeatNode *n = iv->confirmed;
+    int s;
+    for (s = 1; s <= t->cls[ci].seats; s++) {
+        while (n != NULL && NODE_SEAT(n) < s) {
+            n = n->next;
         }
-        expect++;
+        if (n != NULL && NODE_SEAT(n) == s) {
+            continue;
+        }
+        if (!rail_seat_presold(t, ci, iv->date, s)) {
+            return s;
+        }
     }
-    return expect <= capacity ? expect : 0;
+    return 0;
 }
 
 static int seat_taken(const Inventory *iv, int seat) {
@@ -544,7 +627,7 @@ int rail_book(App *app, const char *user, const Train *t, const char *date,
         snprintf(err, errn, "Out of memory.");
         return -1;
     }
-    free_seats = t->cls[ci].seats - iv->ccount;
+    free_seats = rail_free_seats(app, t, ci, date);
     wl_free = WL_LIMIT - iv->wcount;
 
     if (only_confirmed && free_seats < npax) {
@@ -583,7 +666,7 @@ int rail_book(App *app, const char *user, const Train *t, const char *date,
             p->status = PAX_CAN;
             continue;
         }
-        seat = lowest_free_seat(iv, t->cls[ci].seats);
+        seat = lowest_free_seat(t, ci, iv);
         if (seat > 0) {
             p->status = PAX_CNF;
             p->seat = seat;
@@ -740,6 +823,8 @@ int booking_refund_total(const Booking *b) {
 
 void rail_attach_loaded(App *app, Booking *b) {
     Inventory *iv;
+    const Train *t = rail_find_train(app, b->train);
+    int ci = train_class_index(t, b->cls);
     int i;
 
     append_booking(app, b);
@@ -750,7 +835,8 @@ void rail_attach_loaded(App *app, Booking *b) {
     for (i = 0; i < b->npax; i++) {
         if (b->pax[i].status == PAX_CNF) {
             SeatNode *n;
-            if (b->pax[i].seat < 1 || seat_taken(iv, b->pax[i].seat)) {
+            if (b->pax[i].seat < 1 || seat_taken(iv, b->pax[i].seat) ||
+                (ci >= 0 && rail_seat_presold(t, ci, b->date, b->pax[i].seat))) {
                 b->pax[i].status = PAX_WL;    /* conflicting seat -> back to WL */
                 b->pax[i].seat = 1000;
                 continue;

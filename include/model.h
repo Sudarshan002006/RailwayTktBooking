@@ -20,7 +20,7 @@
 #define MAX_CLASSES         3
 #define MAX_PAX             6
 #define WL_LIMIT            10     /* waiting-list slots per train/date/class */
-#define BOOKING_WINDOW_DAYS 120    /* how far ahead tickets can be booked     */
+#define BOOKING_WINDOW_DAYS 92     /* booking opens three months ahead         */
 #define MAX_USERS           1000
 #define MAX_SESSIONS        128
 #define SESSION_HOURS       8
