@@ -571,4 +571,21 @@ void emit_style(StrBuf *b) {
         "@keyframes luma{0%{inset:0 35px 35px 0}12.5%{inset:0 35px 0 0}25%{inset:35px 35px 0 0}37.5%{inset:35px 0 0 0}"
         "50%{inset:35px 0 0 35px}62.5%{inset:0 0 0 35px}75%{inset:0 0 35px 35px}87.5%{inset:0 0 35px 0}100%{inset:0 35px 35px 0}}"
     );
+    /* Opening-page loader (pure CSS), celebration and no-data scenes */
+    sb_puts(b,
+        "@view-transition{navigation:auto}"
+        "::view-transition-old(root),::view-transition-new(root){animation-duration:.2s}"
+        ".pageload{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;align-items:center;justify-content:center;"
+        "gap:6px;background:rgba(244,246,249,.88);visibility:hidden;opacity:0;pointer-events:none}"
+        ".pageload .luma{margin-bottom:6px}.pageload p{font-weight:600;color:var(--ink2);letter-spacing:.04em}"
+        "@keyframes plin{to{opacity:1}}@keyframes plout{to{opacity:0;visibility:hidden}}"
+        /* a tap on a link or button leaves it focused until the next page arrives: show the loader meanwhile */
+        "body:has(a[href^='/']:not([target]):not([href*='.pdf']):focus:not(:focus-visible),button:focus:not(:focus-visible)) .pageload"
+        "{visibility:visible;animation:plin .2s .18s both,plout .3s 9s forwards}"
+        ".celebrate{display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:28px;align-items:center;margin-bottom:24px}"
+        ".celebrate img{width:100%;height:auto}.celebrate h2{margin-bottom:8px}"
+        ".nodata{width:min(340px,90%);height:auto;margin:0 auto 12px;aspect-ratio:400/260}"
+        "@media(max-width:720px){.celebrate{grid-template-columns:1fr;text-align:center}.celebrate img{max-width:260px;margin:0 auto}}"
+        "@media(prefers-reduced-motion:reduce){.pageload{display:none}}"
+    );
 }
