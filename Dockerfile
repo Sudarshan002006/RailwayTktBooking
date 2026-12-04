@@ -12,6 +12,8 @@ RUN gcc -std=c99 -Wall -Wextra -Wpedantic -O2 -Iinclude src/*.c -o railtkt -lm
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=build /src/railtkt /app/railtkt
+# Optional city photos (images/city-<slug>.jpg); without them the program draws its own pictures
+COPY images /app/images
 RUN mkdir -p /app/data && useradd --system --home /app railtkt && chown -R railtkt /app
 USER railtkt
 

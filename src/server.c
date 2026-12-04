@@ -90,7 +90,7 @@ static void send_response(sock_t s, Response *res) {
     sb_puts(&h, "X-Content-Type-Options: nosniff\r\n"
                 "X-Frame-Options: DENY\r\n"
                 "Referrer-Policy: same-origin\r\n"
-                "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
+                "Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; "
                 "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n"
                 "Connection: close\r\n");
     if (res->location[0] != '\0') {
