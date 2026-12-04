@@ -9,6 +9,7 @@
 
 #include "store.h"
 #include "auth.h"
+#include "db.h"
 #include "rail.h"
 #include "util.h"
 
@@ -404,15 +405,28 @@ static void load_sessions(App *app) {
     fclose(fp);
 }
 
+static int g_use_db = 0;    /* 1 = PostgreSQL (DATABASE_URL), 0 = text files */
+
 int store_load(App *app) {
     int fresh_trains;
     int fresh_users;
 
-    MAKE_DIR(app->data_dir);
-    fresh_trains = load_trains(app);
-    fresh_users = load_users(app);
-    load_bookings(app);
-    load_sessions(app);
+    g_use_db = db_open();
+    if (g_use_db) {
+        /* A real database is configured: it is the only source of truth */
+        if (db_load(app) != 0) {
+            fprintf(stderr, "Could not read the database. Stopping so no data is overwritten.\n");
+            exit(1);
+        }
+        fresh_trains = app->ntrains == 0;
+        fresh_users = app->nusers == 0;
+    } else {
+        MAKE_DIR(app->data_dir);
+        fresh_trains = load_trains(app);
+        fresh_users = load_users(app);
+        load_bookings(app);
+        load_sessions(app);
+    }
 
     {
         /* Adds any starter train that is missing (first run, or after an update) */
@@ -451,6 +465,9 @@ int store_save(App *app) {
     int rc = 0;
     Booking *b;
 
+    if (g_use_db) {
+        return db_save(app);
+    }
     fp = open_tmp(app, "trains.txt", tmp, sizeof(tmp));
     if (fp == NULL) {
         return -1;

@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -90,7 +91,7 @@ static void send_response(sock_t s, Response *res) {
     sb_puts(&h, "X-Content-Type-Options: nosniff\r\n"
                 "X-Frame-Options: DENY\r\n"
                 "Referrer-Policy: same-origin\r\n"
-                "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
+                "Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; "
                 "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n"
                 "Connection: close\r\n");
     if (res->location[0] != '\0') {
@@ -271,6 +272,13 @@ static void handle_connection(App *app, sock_t s) {
     sb_free(&res.body);
 }
 
+#define WAIT_SLOTS 48
+static struct {
+    sock_t s;
+    time_t since;
+} g_wait[WAIT_SLOTS];
+static int g_nwait = 0;
+
 static void set_timeouts(sock_t s, int seconds) {
 #ifdef _WIN32
     DWORD ms = (DWORD)seconds * 1000;
@@ -289,6 +297,7 @@ int server_run(App *app, int port, int public_bind) {
     sock_t srv;
     struct sockaddr_in addr;
     int yes = 1;
+    int i0;
 
 #ifdef _WIN32
     WSADATA wsa;
@@ -335,25 +344,65 @@ int server_run(App *app, int port, int public_bind) {
     printf("  Press Ctrl+C to stop.\n\n");
     fflush(stdout);
 
+    /*
+     * Browsers open spare connections in advance and may send nothing on them
+     * for a while. Accepted sockets therefore wait in a small list and are
+     * served only once their request has arrived, so one idle connection can
+     * never hold up the pictures and pages asked for on the others.
+     */
     while (g_running) {
         fd_set set;
         struct timeval tv;
-        sock_t cli;
+        sock_t top = srv;
+        time_t now;
+        int i;
 
         FD_ZERO(&set);
         FD_SET(srv, &set);
+        for (i = 0; i < g_nwait; i++) {
+            FD_SET(g_wait[i].s, &set);
+            if (g_wait[i].s > top) {
+                top = g_wait[i].s;
+            }
+        }
         tv.tv_sec = 1;              /* wake up every second to check Ctrl+C */
         tv.tv_usec = 0;
-        if (select((int)srv + 1, &set, NULL, NULL, &tv) <= 0) {
-            continue;
+        if (select((int)top + 1, &set, NULL, NULL, &tv) > 0) {
+            if (FD_ISSET(srv, &set)) {
+                sock_t cli = accept(srv, NULL, NULL);
+                if (cli != BAD_SOCK) {
+                    set_timeouts(cli, 5);
+                    if (g_nwait == WAIT_SLOTS) {        /* list full: drop the oldest idle one */
+                        close_sock(g_wait[0].s);
+                        memmove(&g_wait[0], &g_wait[1], sizeof(g_wait[0]) * (WAIT_SLOTS - 1));
+                        g_nwait--;
+                    }
+                    g_wait[g_nwait].s = cli;
+                    g_wait[g_nwait].since = time(NULL);
+                    g_nwait++;
+                }
+            }
+            for (i = 0; i < g_nwait; i++) {
+                if (FD_ISSET(g_wait[i].s, &set)) {
+                    sock_t cli = g_wait[i].s;
+                    g_wait[i] = g_wait[--g_nwait];
+                    FD_CLR(cli, &set);
+                    handle_connection(app, cli);
+                    close_sock(cli);
+                    i--;
+                }
+            }
         }
-        cli = accept(srv, NULL, NULL);
-        if (cli == BAD_SOCK) {
-            continue;
+        now = time(NULL);
+        for (i = 0; i < g_nwait; i++) {
+            if (now - g_wait[i].since > 15) {           /* silent for too long: let it go */
+                close_sock(g_wait[i].s);
+                g_wait[i--] = g_wait[--g_nwait];
+            }
         }
-        set_timeouts(cli, 5);
-        handle_connection(app, cli);
-        close_sock(cli);
+    }
+    for (i0 = 0; i0 < g_nwait; i0++) {
+        close_sock(g_wait[i0].s);
     }
 
     printf("\nStopping server...\n");

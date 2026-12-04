@@ -3,3 +3,4 @@ railtkt.exe
 data/
 *.o
 *.tmp
+.env

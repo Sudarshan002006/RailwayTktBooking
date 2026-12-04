@@ -20,9 +20,14 @@ jobs:
           for i in $(seq 1 40); do curl -fs http://127.0.0.1:8099/healthz && break; sleep 0.25; done
           D=$(date -d tomorrow +%F)
           for p in / /trains /pnr /login /register "/search?from=New+Delhi&to=Agra&date=$D" \
-                   /art/sky.svg /art/train.svg /art/city-agra.svg /art/city-hyderabad.svg; do
-            curl -fs -o /dev/null "http://127.0.0.1:8099$p" && echo "OK  $p"
+                   /credits /art/sky.svg /art/train.svg /art/logo.svg /art/city-agra.svg /art/city-hyderabad.svg                    /img/city-agra.jpg; do
+            curl -fs -o /dev/null "http://127.0.0.1:8099$p" && echo "OK  $p" || { echo "FAIL $p"; exit 1; }
           done
+          # the stylesheet is linked from every page with a version number
+          CSS=$(curl -fs http://127.0.0.1:8099/ | grep -o '/style.css?v=[0-9a-f]*' | head -n 1)
+          test -n "$CSS" && curl -fs "http://127.0.0.1:8099$CSS" | grep -q 'header.top' && echo "OK  $CSS"
+          curl -fsI "http://127.0.0.1:8099/img/city-agra.jpg?v=1" | grep -qi 'content-type: image/jpeg' && echo "OK  photo headers"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8099/img/..%2Fsrc%2Fmain.c')" = 404 && echo "OK  no path traversal"
           curl -fs -c jar -o /dev/null -d "next=%2F&fullname=Ci+Tester&username=citest&password=pass123&password2=pass123" \
                http://127.0.0.1:8099/register
           curl -fs -b jar -o /dev/null -d "train=10001&date=$D&cls=SL&step=confirm&p1n=Ci+Tester&p1a=30&p1g=M" \
@@ -31,6 +36,47 @@ jobs:
           head -c 8 ticket.pdf | grep -q '%PDF-1.4' && echo "OK  PDF ticket generated"
           kill %1
           cat server.log
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: citest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:citest@127.0.0.1:5432/postgres
+      PORT: 8097
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile with database support
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpq-dev
+          gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -DUSE_PG -Iinclude -I"$(pg_config --includedir)" src/*.c -o railtkt -lpq -lm
+      - name: Data survives a restart
+        run: |
+          B=http://127.0.0.1:8097
+          ./railtkt > s1.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs $B/healthz && break; sleep 0.5; done
+          D=$(date -d '+3 days' +%F)
+          curl -fs -c jar -o /dev/null -d "next=%2F&fullname=Db+Tester&username=dbtest&password=pass123&password2=pass123" $B/register
+          curl -fs -b jar -o /dev/null -d "train=10001&date=$D&cls=SL&step=confirm&p1n=Db+Tester&p1a=30&p1g=M&p2n=Anu+Rao&p2a=28&p2g=F&p3n=Ben+Das&p3a=8&p3g=M&p4n=Cara+Jain&p4a=60&p4g=F&p5n=Dev+Roy&p5a=41&p5g=M" $B/book
+          curl -fs -b jar -o /dev/null -d "pnr=4210000001&c1=1" $B/cancel
+          kill %1; sleep 1; cat s1.log
+          ./railtkt > s2.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs $B/healthz && break; sleep 0.5; done
+          cat s2.log
+          curl -fs $B/healthz | grep -q '2 users, 1 bookings' && echo "OK  users and bookings reloaded from the database"
+          PAGE=$(curl -fs -b jar "$B/ticket?pnr=4210000001")
+          echo "$PAGE" | grep -q 'CANCELLED' && echo "OK  cancellation persisted"
+          echo "$PAGE" | grep -c 'CNF S1' | grep -q '[1-9]' && echo "OK  login session and berths persisted"
+          test "$(echo "$PAGE" | grep -o 'WL [0-9]' | wc -l)" -le 1 && echo "OK  waiting passenger was promoted"
+          psql "$DATABASE_URL" -c "select count(*) as passengers from railtkt_passengers" -c "select pnr,username,train from railtkt_bookings"
+          kill %1
 
   docker:
     runs-on: ubuntu-latest
@@ -42,7 +88,10 @@ jobs:
         run: |
           docker run -d -p 8098:8080 --name rt railtkt
           for i in $(seq 1 30); do
-            if curl -fs http://127.0.0.1:8098/healthz; then exit 0; fi
+            if curl -fs http://127.0.0.1:8098/healthz; then
+              curl -fs -o /dev/null http://127.0.0.1:8098/img/city-agra.jpg && echo "OK  photos copied into the image"
+              exit $?
+            fi
             sleep 1
           done
           docker logs rt

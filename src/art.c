@@ -2,8 +2,8 @@
  * art.c - Procedural SVG artwork, generated entirely by C.
  *
  * Clouds use SVG's fractal-noise filter (feTurbulence) shaped by a colour
- * matrix; stars, hills and the torn sky edge are placed with a small
- * pseudo-random generator so every picture is repeatable.
+ * matrix; stars, hills, birds, kites and the torn sky edge are placed with
+ * a small pseudo-random generator so every picture is repeatable.
  */
 #include "art.h"
 
@@ -66,21 +66,23 @@ void art_slug(const char *station, char *out, size_t n) {
 /* Shared pieces                                                       */
 /* ------------------------------------------------------------------ */
 
-/* Cloud filters: a soft blue-grey shadow layer and a bright white layer */
+/*
+ * Cloud filter "cl": one pass of fractal noise is shaped twice - into a
+ * soft blue-grey shadow layer (pushed away from the light by shade_dx,
+ * shade_dy) and into the bright white tops - and the two are merged.
+ * Sharing the single noise pass keeps the picture quick to paint.
+ */
 static void cloud_filters(StrBuf *b, int w, int h, int seed, double freq_x, double freq_y,
-                          double density) {
+                          double density, int shade_dx, int shade_dy) {
     sb_printf(b,
-        "<filter id=\"cs\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
-        "<feTurbulence type=\"fractalNoise\" baseFrequency=\"%.4f %.4f\" numOctaves=\"6\" seed=\"%d\" stitchTiles=\"stitch\"/>"
-        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 .62 0 0 0 0 .70 0 0 0 0 .83 %.2f 0 0 0 %.2f\"/>"
-        "<feOffset dy=\"14\"/><feGaussianBlur stdDeviation=\"7\"/></filter>",
-        w, h, freq_x, freq_y, seed, density, -density * 0.46);
-    sb_printf(b,
-        "<filter id=\"cw\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
-        "<feTurbulence type=\"fractalNoise\" baseFrequency=\"%.4f %.4f\" numOctaves=\"6\" seed=\"%d\" stitchTiles=\"stitch\"/>"
-        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 %.2f 0 0 0 %.2f\"/>"
-        "<feGaussianBlur stdDeviation=\".7\"/></filter>",
-        w, h, freq_x, freq_y, seed, density, -density * 0.49);
+        "<filter id=\"cl\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\"%.4f %.4f\" numOctaves=\"4\" seed=\"%d\" "
+        "stitchTiles=\"stitch\" result=\"n\"/>"
+        "<feColorMatrix in=\"n\" type=\"matrix\" values=\"0 0 0 0 .62 0 0 0 0 .70 0 0 0 0 .83 %.2f 0 0 0 %.2f\"/>"
+        "<feOffset dx=\"%d\" dy=\"%d\"/><feGaussianBlur stdDeviation=\"6\" result=\"s\"/>"
+        "<feColorMatrix in=\"n\" type=\"matrix\" values=\"0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 %.2f 0 0 0 %.2f\" result=\"w\"/>"
+        "<feMerge><feMergeNode in=\"s\"/><feMergeNode in=\"w\"/></feMerge></filter>",
+        w, h, freq_x, freq_y, seed, density, -density * 0.46, shade_dx, shade_dy, density, -density * 0.49);
 }
 
 /* Rolling hills: a closed path from x=0 to x=w with gentle random bumps */
@@ -98,52 +100,124 @@ static void hills(StrBuf *b, int w, int h, double base, double amp, int bumps, c
     sb_printf(b, " L%d %d Z\"/>", w, h);
 }
 
-static void stars(StrBuf *b, int w, int h, int count, int twinkle) {
+/* Plain white stars. Nothing in the artwork is animated: a moving part would
+   make the browser repaint the whole picture, filters included, every frame. */
+static void stars(StrBuf *b, int w, int h, int count) {
     int i;
     for (i = 0; i < count; i++) {
         double x = rnd_range(0, w);
         double y = rnd_range(0, h);
         double r = rnd() < 0.92 ? rnd_range(0.4, 1.2) : rnd_range(1.3, 2.2);
-        double o = rnd_range(0.35, 1.0);
-        if (i < twinkle) {
-            sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"#fff\" opacity=\"%.2f\">"
-                         "<animate attributeName=\"opacity\" values=\"%.2f;.15;%.2f\" dur=\"%.1fs\" "
-                         "begin=\"%.1fs\" repeatCount=\"indefinite\"/></circle>",
-                      x, y, r + 0.3, o, o, o, rnd_range(2.5, 6), rnd_range(0, 5));
-        } else {
-            sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"#fff\" opacity=\"%.2f\"/>", x, y, r, o);
-        }
+        sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"#fff\" opacity=\"%.2f\"/>",
+                  x, y, r, rnd_range(0.35, 1.0));
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Small sky details shared by several pictures                        */
+/* ------------------------------------------------------------------ */
+
+/* A loose flock of distant birds: each one is two shallow wing strokes */
+static void birds(StrBuf *b, double cx, double cy, int count, double size, const char *ink, double opacity) {
+    int i;
+    sb_printf(b, "<g fill=\"none\" stroke=\"%s\" stroke-width=\"%.1f\" stroke-linecap=\"round\" opacity=\"%.2f\">",
+              ink, size * 0.16, opacity);
+    for (i = 0; i < count; i++) {
+        double x = cx + i * size * 2.6 + rnd_range(-size, size);
+        double y = cy - fabs(i - count / 2.0) * size * 0.9 + rnd_range(-size, size);
+        double s = size * rnd_range(0.7, 1.15);
+        sb_printf(b, "<path d=\"M%.1f %.1f q%.1f %.1f %.1f %.1f q%.1f %.1f %.1f %.1f\"/>",
+                  x - s, y, s * 0.5, -s * 0.55, s, s * 0.1, s * 0.5, -s * 0.65, s, -s * 0.1);
+    }
+    sb_puts(b, "</g>");
+}
+
+/* A paper kite (patang) on a long curved string with a ribbon tail */
+static void kite(StrBuf *b, double x, double y, double s, double tilt, const char *c1, const char *c2,
+                 double string_x, double string_y) {
+    sb_printf(b, "<path d=\"M%.1f %.1f Q%.1f %.1f %.1f %.1f\" fill=\"none\" stroke=\"#fff\" stroke-width=\".7\" opacity=\".55\"/>",
+              x, y + s, (x + string_x) / 2 + 30, (y + string_y) / 2 + 40, string_x, string_y);
+    sb_printf(b, "<g transform=\"translate(%.1f %.1f) rotate(%.0f)\">"
+                 "<path d=\"M0 %.1f L%.1f 0 L0 %.1f L%.1f 0 Z\" fill=\"%s\"/>"
+                 "<path d=\"M0 %.1f L%.1f 0 L0 %.1f Z\" fill=\"%s\"/>"
+                 "<path d=\"M0 %.1f V%.1f M%.1f 0 H%.1f\" stroke=\"#fff\" stroke-width=\".6\" opacity=\".7\"/>"
+                 "<path d=\"M0 %.1f q%.1f %.1f 0 %.1f t0 %.1f\" fill=\"none\" stroke=\"%s\" stroke-width=\"1.4\" "
+                 "stroke-linecap=\"round\"/></g>",
+              x, y, tilt,
+              -s, s * 0.8, s, -s * 0.8, c1,
+              -s, s * 0.8, s, c2,
+              -s, s, -s * 0.8, s * 0.8,
+              s, s * 0.5, s * 0.7, s * 1.4, s * 1.4, c2);
 }
 
 /* ------------------------------------------------------------------ */
 /* Sky (hero background)                                               */
 /* ------------------------------------------------------------------ */
 
+/*
+ * Daylight sky, lit from the upper right: a deep-blue zenith fading to a
+ * warm haze at the horizon, thin cirrus streaks high up, cumulus with a
+ * shadow side, five ranges of hills fading with distance, a flock of
+ * birds and three paper kites. (The sun itself is drawn by the page so it
+ * can glow and turn without redrawing this picture.)
+ */
 static void art_sky(StrBuf *b) {
+    static const char *range[] = {"#bcd3e8", "#a3c1dd", "#86aacd", "#6a91b8", "#4f779f"};
+    int i;
     rnd_seed(42);
     SVG_OPEN(b, 1600, 900);
     sb_puts(b, "<defs>"
         "<linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
-        "<stop offset=\"0\" stop-color=\"#1f6fd1\"/><stop offset=\".45\" stop-color=\"#5fa3e8\"/>"
-        "<stop offset=\".8\" stop-color=\"#b9d9f4\"/><stop offset=\"1\" stop-color=\"#e9f3fb\"/></linearGradient>"
-        "<radialGradient id=\"sun\" cx=\".76\" cy=\".24\" r=\".42\">"
-        "<stop offset=\"0\" stop-color=\"#fffbe8\" stop-opacity=\".95\"/>"
-        "<stop offset=\".18\" stop-color=\"#fff1c2\" stop-opacity=\".55\"/>"
+        "<stop offset=\"0\" stop-color=\"#1558bd\"/><stop offset=\".3\" stop-color=\"#3d86dc\"/>"
+        "<stop offset=\".58\" stop-color=\"#7fb5ec\"/><stop offset=\".78\" stop-color=\"#c4def5\"/>"
+        "<stop offset=\".88\" stop-color=\"#f6ead9\"/><stop offset=\"1\" stop-color=\"#f9e3c8\"/></linearGradient>"
+        /* warm light pouring in from the sun's side */
+        "<radialGradient id=\"sun\" cx=\".8\" cy=\".2\" r=\".62\">"
+        "<stop offset=\"0\" stop-color=\"#fff6d8\" stop-opacity=\".85\"/>"
+        "<stop offset=\".22\" stop-color=\"#ffeec2\" stop-opacity=\".4\"/>"
+        "<stop offset=\".6\" stop-color=\"#fff\" stop-opacity=\".08\"/>"
         "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></radialGradient>"
+        /* a cooler, darker corner away from the light */
+        "<radialGradient id=\"cool\" cx=\".05\" cy=\"0\" r=\".7\">"
+        "<stop offset=\"0\" stop-color=\"#0b3f96\" stop-opacity=\".55\"/>"
+        "<stop offset=\"1\" stop-color=\"#0b3f96\" stop-opacity=\"0\"/></radialGradient>"
         "<linearGradient id=\"mg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
-        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\".25\"/>"
-        "<stop offset=\".55\" stop-color=\"#fff\" stop-opacity=\".9\"/>"
-        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"1\"/></linearGradient>"
-        "<mask id=\"m\"><rect width=\"1600\" height=\"900\" fill=\"url(#mg)\"/></mask>");
-    cloud_filters(b, 1600, 900, 7, 0.0026, 0.0068, 3.3);
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\".18\"/>"
+        "<stop offset=\".5\" stop-color=\"#fff\" stop-opacity=\".85\"/>"
+        "<stop offset=\".86\" stop-color=\"#fff\" stop-opacity=\"1\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\".5\"/></linearGradient>"
+        "<mask id=\"m\"><rect width=\"1600\" height=\"900\" fill=\"url(#mg)\"/></mask>"
+        "<linearGradient id=\"hz\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+        "<stop offset=\".7\" stop-color=\"#fff4e2\" stop-opacity=\".75\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff4e2\" stop-opacity=\".2\"/></linearGradient>"
+        /* high cirrus: noise stretched sideways into fine streaks */
+        "<filter id=\"ci\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"1600\" height=\"420\">"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\".0011 .019\" numOctaves=\"3\" seed=\"23\"/>"
+        "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 2.4 0 0 0 -1.28\"/>"
+        "<feGaussianBlur stdDeviation=\"1.6\"/></filter>"
+        "<linearGradient id=\"cf\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\".9\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>"
+        "<mask id=\"cm\"><rect width=\"1600\" height=\"420\" fill=\"url(#cf)\"/></mask>");
+    cloud_filters(b, 1600, 900, 7, 0.0026, 0.0068, 3.3, -12, 16);
     sb_puts(b, "</defs><rect width=\"1600\" height=\"900\" fill=\"url(#g)\"/>"
+        "<rect width=\"1600\" height=\"900\" fill=\"url(#cool)\"/>"
         "<rect width=\"1600\" height=\"900\" fill=\"url(#sun)\"/>"
-        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"900\" filter=\"url(#cs)\"/>"
-        "<rect width=\"1600\" height=\"900\" filter=\"url(#cw)\"/></g>");
-    hills(b, 1600, 900, 760, 70, 9, "#9fbfdc");
-    hills(b, 1600, 900, 800, 55, 12, "#7fa6c9");
-    hills(b, 1600, 900, 835, 40, 16, "#5f88ad");
+        "<g mask=\"url(#cm)\" opacity=\".5\"><rect width=\"1600\" height=\"420\" filter=\"url(#ci)\"/></g>"
+        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"900\" filter=\"url(#cl)\"/></g>");
+    birds(b, 300, 250, 7, 9, "#1c3f73", 0.5);
+    birds(b, 980, 420, 5, 6, "#1c3f73", 0.38);
+    kite(b, 1130, 560, 13, 22, "#f47216", "#ffb347", 1010, 800);
+    kite(b, 1262, 604, 10, -16, "#12805c", "#7bd3a8", 1175, 815);
+    kite(b, 1390, 535, 11, 12, "#d6336c", "#ffd24a", 1330, 820);
+    sb_puts(b, "<rect y=\"560\" width=\"1600\" height=\"260\" fill=\"url(#hz)\"/>");
+    for (i = 0; i < 5; i++) {
+        hills(b, 1600, 900, 742 + i * 26, 74 - i * 9, 7 + i * 3, range[i]);
+        if (i < 3) {                               /* mist lying between the far ranges */
+            sb_printf(b, "<rect y=\"%d\" width=\"1600\" height=\"60\" fill=\"url(#hz)\" opacity=\".45\"/>", 700 + i * 26);
+        }
+    }
     sb_puts(b, "</svg>");
 }
 
@@ -151,15 +225,14 @@ static void art_sky(StrBuf *b) {
 static void art_clouds(StrBuf *b) {
     sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1600 500\" "
                "preserveAspectRatio=\"none\"><defs>");
-    cloud_filters(b, 1600, 500, 19, 0.0030, 0.0090, 2.6);
+    cloud_filters(b, 1600, 500, 19, 0.0030, 0.0090, 2.6, -10, 15);
     sb_puts(b, "<linearGradient id=\"f\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
         "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
         "<stop offset=\".35\" stop-color=\"#fff\" stop-opacity=\"1\"/>"
         "<stop offset=\".8\" stop-color=\"#fff\" stop-opacity=\"1\"/>"
         "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>"
         "<mask id=\"m\"><rect width=\"1600\" height=\"500\" fill=\"url(#f)\"/></mask></defs>"
-        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"500\" filter=\"url(#cs)\"/>"
-        "<rect width=\"1600\" height=\"500\" filter=\"url(#cw)\"/></g></svg>");
+        "<g mask=\"url(#m)\"><rect width=\"1600\" height=\"500\" filter=\"url(#cl)\"/></g></svg>");
 }
 
 /* ------------------------------------------------------------------ */
@@ -167,26 +240,95 @@ static void art_clouds(StrBuf *b) {
 /* ------------------------------------------------------------------ */
 
 static void night_defs(StrBuf *b, int w, int h) {
-    sb_printf(b, "<linearGradient id=\"n\" x1=\"0\" y1=\"0\" x2=\".3\" y2=\"1\">"
-        "<stop offset=\"0\" stop-color=\"#03050f\"/><stop offset=\".55\" stop-color=\"#0b1330\"/>"
-        "<stop offset=\"1\" stop-color=\"#1d2a5c\"/></linearGradient>"
+    sb_printf(b, "<linearGradient id=\"n\" x1=\"0\" y1=\"0\" x2=\".25\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#02040d\"/><stop offset=\".45\" stop-color=\"#0a1130\"/>"
+        "<stop offset=\".8\" stop-color=\"#1a2760\"/><stop offset=\"1\" stop-color=\"#3a3a78\"/></linearGradient>"
         "<filter id=\"neb\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"%d\" height=\"%d\">"
-        "<feTurbulence type=\"fractalNoise\" baseFrequency=\".0016 .0032\" numOctaves=\"5\" seed=\"3\"/>"
+        "<feTurbulence type=\"fractalNoise\" baseFrequency=\".0016 .0032\" numOctaves=\"3\" seed=\"3\"/>"
         "<feColorMatrix type=\"matrix\" values=\"0 0 0 0 .48 0 0 0 0 .42 0 0 0 0 .92 1.4 0 0 0 -.62\"/></filter>",
         w, h);
 }
 
+/* Stars in three tints; the largest get a four-point sparkle */
+static void star_field(StrBuf *b, int w, int h, int count) {
+    static const char *tint[] = {"#ffffff", "#ffffff", "#cfe0ff", "#ffe9c4", "#ffffff", "#b9d2ff"};
+    int i;
+    for (i = 0; i < count; i++) {
+        double x = rnd_range(0, w);
+        double y = rnd_range(0, h) * rnd_range(0.55, 1.0);     /* thinner towards the horizon */
+        double k = rnd();
+        const char *c = tint[(int)(rnd() * 5.99)];
+        double o = rnd_range(0.35, 1.0);
+        if (k > 0.985) {
+            double r = rnd_range(5, 9);
+            sb_printf(b, "<path d=\"M%.1f %.1f l%.1f %.1f l%.1f %.1f l%.1f %.1f l%.1f %.1f l%.1f %.1f l%.1f %.1f l%.1f %.1f Z\" "
+                         "fill=\"%s\" opacity=\"%.2f\"/>",
+                      x, y - r, r * 0.16, r * 0.84, r * 0.84, r * 0.16, -r * 0.84, r * 0.16, -r * 0.16, r * 0.84,
+                      -r * 0.16, -r * 0.84, -r * 0.84, -r * 0.16, r * 0.84, -r * 0.16, c, o);
+        } else {
+            sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" fill=\"%s\" opacity=\"%.2f\"/>",
+                      x, y, k > 0.9 ? rnd_range(1.3, 2.1) : rnd_range(0.4, 1.15), c, o);
+        }
+    }
+}
+
+/*
+ * Night: a crescent moon with a halo and earthshine, a faint milky band
+ * of extra stars running diagonally, tinted stars, one shooting star, a
+ * warm afterglow on the horizon and village lights on the far hills.
+ */
 static void art_night(StrBuf *b) {
+    int i;
     rnd_seed(2024);
     SVG_OPEN(b, 1600, 900);
     sb_puts(b, "<defs>");
     night_defs(b, 1600, 900);
-    sb_puts(b, "</defs><rect width=\"1600\" height=\"900\" fill=\"url(#n)\"/>"
-               "<rect width=\"1600\" height=\"900\" filter=\"url(#neb)\" opacity=\".55\"/>");
-    stars(b, 1600, 900, 420, 40);
-    sb_puts(b, "<circle cx=\"1290\" cy=\"170\" r=\"46\" fill=\"#f4f1e6\"/>"
-               "<circle cx=\"1310\" cy=\"158\" r=\"44\" fill=\"#0a1230\" opacity=\".93\"/>");
-    hills(b, 1600, 900, 800, 60, 10, "#0a1028");
+    sb_puts(b,
+        "<radialGradient id=\"halo\"><stop offset=\"0\" stop-color=\"#dfe6ff\" stop-opacity=\".5\"/>"
+        "<stop offset=\".35\" stop-color=\"#9fb2ff\" stop-opacity=\".16\"/>"
+        "<stop offset=\"1\" stop-color=\"#9fb2ff\" stop-opacity=\"0\"/></radialGradient>"
+        "<linearGradient id=\"band\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#8f9bff\" stop-opacity=\"0\"/>"
+        "<stop offset=\".5\" stop-color=\"#aab4ff\" stop-opacity=\".16\"/>"
+        "<stop offset=\"1\" stop-color=\"#8f9bff\" stop-opacity=\"0\"/></linearGradient>"
+        "<linearGradient id=\"dusk\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#ff9a5a\" stop-opacity=\"0\"/>"
+        "<stop offset=\"1\" stop-color=\"#ff9a5a\" stop-opacity=\".3\"/></linearGradient>"
+        "<linearGradient id=\"trail\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">"
+        "<stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>"
+        "<stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\".9\"/></linearGradient>"
+        "<clipPath id=\"moon\"><circle cx=\"1120\" cy=\"330\" r=\"44\"/></clipPath>"
+        "</defs><rect width=\"1600\" height=\"900\" fill=\"url(#n)\"/>"
+        "<rect width=\"1600\" height=\"900\" filter=\"url(#neb)\" opacity=\".55\"/>"
+        "<rect x=\"-400\" y=\"250\" width=\"2400\" height=\"260\" fill=\"url(#band)\" transform=\"rotate(-24 800 450)\"/>"
+        "<rect y=\"640\" width=\"1600\" height=\"200\" fill=\"url(#dusk)\"/>");
+    star_field(b, 1600, 860, 380);
+    /* the milky band: many faint stars scattered close to one diagonal line */
+    sb_puts(b, "<g fill=\"#dfe6ff\" transform=\"rotate(-24 800 450)\">");
+    for (i = 0; i < 260; i++) {
+        double x = rnd_range(-300, 1900);
+        double y = 380 + (rnd() + rnd() + rnd() - 1.5) * 150;
+        sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.2f\" opacity=\"%.2f\"/>",
+                  x, y, rnd_range(0.3, 0.9), rnd_range(0.25, 0.8));
+    }
+    sb_puts(b, "</g>");
+    sb_puts(b, "<path d=\"M330 150 L470 196\" stroke=\"url(#trail)\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+               "<circle cx=\"470\" cy=\"196\" r=\"2.2\" fill=\"#fff\"/>"
+               /* moon: halo, earthshine on the dark side, bright crescent, two soft craters */
+               "<circle cx=\"1120\" cy=\"330\" r=\"170\" fill=\"url(#halo)\"/>"
+               "<circle cx=\"1120\" cy=\"330\" r=\"44\" fill=\"#f6f1e2\"/>"
+               "<circle cx=\"1096\" cy=\"346\" r=\"6\" fill=\"#d9d2bd\" opacity=\".55\"/>"
+               "<circle cx=\"1104\" cy=\"318\" r=\"3.5\" fill=\"#d9d2bd\" opacity=\".5\"/>"
+               "<circle cx=\"1090\" cy=\"326\" r=\"2.2\" fill=\"#d9d2bd\" opacity=\".5\"/>"
+               "<g clip-path=\"url(#moon)\"><circle cx=\"1142\" cy=\"314\" r=\"45\" fill=\"#1c2654\"/></g>");
+    hills(b, 1600, 900, 770, 70, 8, "#141c44");
+    for (i = 0; i < 46; i++) {                     /* village lights */
+        double x = rnd_range(0, 1600);
+        sb_printf(b, "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.1f\" fill=\"#ffd27a\" opacity=\"%.2f\"/>",
+                  x + rnd_range(-14, 14), rnd_range(772, 800), rnd_range(0.8, 1.7), rnd_range(0.45, 0.95));
+    }
+    hills(b, 1600, 900, 806, 56, 11, "#0b1230");
+    hills(b, 1600, 900, 846, 40, 15, "#060a1c");
     sb_puts(b, "</svg>");
 }
 
@@ -210,7 +352,7 @@ static void art_tear(StrBuf *b) {
     SVG_OPEN(b, 1600, 600);
     sb_puts(b, "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
         "<stop offset=\"0\" stop-color=\"#2a78d6\"/><stop offset=\"1\" stop-color=\"#a9d0f2\"/></linearGradient>");
-    cloud_filters(b, 1600, 600, 11, 0.0035, 0.0080, 3.0);
+    cloud_filters(b, 1600, 600, 11, 0.0035, 0.0080, 3.0, -10, 14);
     night_defs(b, 1600, 600);
     sb_puts(b, "<clipPath id=\"c\"><path d=\"M1600 -20");
     for (i = 0; i < n; i++) {
@@ -219,10 +361,10 @@ static void art_tear(StrBuf *b) {
     sb_puts(b, " L1600 620 Z\"/></clipPath>"
         "<filter id=\"sh\"><feDropShadow dx=\"-6\" dy=\"0\" stdDeviation=\"6\" flood-opacity=\".35\"/></filter>"
         "</defs><rect width=\"1600\" height=\"600\" fill=\"url(#g)\"/>"
-        "<rect width=\"1600\" height=\"600\" filter=\"url(#cs)\"/><rect width=\"1600\" height=\"600\" filter=\"url(#cw)\"/>"
+        "<rect width=\"1600\" height=\"600\" filter=\"url(#cl)\"/>"
         "<g clip-path=\"url(#c)\"><rect width=\"1600\" height=\"600\" fill=\"url(#n)\"/>"
         "<rect width=\"1600\" height=\"600\" filter=\"url(#neb)\" opacity=\".6\"/>");
-    stars(b, 1600, 600, 300, 30);
+    stars(b, 1600, 600, 260);
     sb_puts(b, "</g><path filter=\"url(#sh)\" fill=\"none\" stroke=\"#f8f6f0\" stroke-width=\"9\" "
                "stroke-linejoin=\"round\" d=\"M");
     for (i = 0; i < n; i++) {
@@ -684,6 +826,26 @@ static void sea(StrBuf *b, const Palette *p) {
     sb_puts(b, "</g>");
 }
 
+/* Sky details behind every landmark: long thin cloud bars, a haze line on
+   the horizon and, by day, a few birds */
+static void city_sky(StrBuf *b, const Palette *p) {
+    int i;
+    sb_printf(b, "<g fill=\"%s\" opacity=\"%.2f\">", p->night ? "#8fa0e0" : "#ffffff", p->night ? 0.10 : 0.26);
+    for (i = 0; i < 5; i++) {
+        double x = rnd_range(-60, 640);
+        double y = rnd_range(40, 250);
+        double w = rnd_range(120, 300);
+        sb_printf(b, "<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"7\" rx=\"3.5\"/>"
+                     "<rect x=\"%.0f\" y=\"%.0f\" width=\"%.0f\" height=\"5\" rx=\"2.5\"/>",
+                  x, y, w, x + w * 0.22, y + 11, w * 0.6);
+    }
+    sb_puts(b, "</g>");
+    sb_printf(b, "<rect y=\"300\" width=\"800\" height=\"100\" fill=\"url(#hz)\"/>");
+    if (!p->night) {
+        birds(b, rnd_range(90, 520), rnd_range(70, 150), 5, 6, p->ink, 0.55);
+    }
+}
+
 static void art_city(StrBuf *b, const char *slug) {
     unsigned long h = hash_str(slug);
     const Palette *p;
@@ -709,11 +871,14 @@ static void art_city(StrBuf *b, const char *slug) {
                  "<stop offset=\"1\" stop-color=\"%s\"/></linearGradient>"
                  "<radialGradient id=\"glow\" cx=\".5\" cy=\".5\" r=\".5\">"
                  "<stop offset=\"0\" stop-color=\"%s\" stop-opacity=\".7\"/>"
-                 "<stop offset=\"1\" stop-color=\"%s\" stop-opacity=\"0\"/></radialGradient></defs>",
-              p->top, p->mid, p->low, p->sun, p->sun);
+                 "<stop offset=\"1\" stop-color=\"%s\" stop-opacity=\"0\"/></radialGradient>"
+                 "<linearGradient id=\"hz\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+                 "<stop offset=\"0\" stop-color=\"%s\" stop-opacity=\"0\"/>"
+                 "<stop offset=\"1\" stop-color=\"%s\" stop-opacity=\".5\"/></linearGradient></defs>",
+              p->top, p->mid, p->low, p->sun, p->sun, p->low, p->low);
     sb_puts(b, "<rect width=\"800\" height=\"500\" fill=\"url(#s)\"/>");
     if (p->night) {
-        stars(b, 800, 330, 140, 18);
+        stars(b, 800, 330, 120);
     }
     {
         double sx = rnd_range(140, 660);
@@ -722,6 +887,7 @@ static void art_city(StrBuf *b, const char *slug) {
                      "<circle cx=\"%.0f\" cy=\"%.0f\" r=\"%d\" fill=\"%s\" opacity=\".95\"/>",
                   sx, sy, sx, sy, p->night ? 26 : 38, p->sun);
     }
+    city_sky(b, p);
     hills(b, 800, 500, 360, 60, 6, p->far);
 
     if (strcmp(slug, "agra") == 0) taj_mahal(b, p);
@@ -740,6 +906,39 @@ static void art_city(StrBuf *b, const char *slug) {
 }
 
 /* ------------------------------------------------------------------ */
+/* App logo: the front of a modern train on a blue tile                */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Square mark used for the browser tab and next to the site name. It is
+ * kept to a few bold shapes so it still reads at 16 pixels: white body,
+ * dark windscreen, saffron band, two headlamps and the rails ahead.
+ */
+void art_logo(StrBuf *b) {
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><defs>"
+        "<linearGradient id=\"lgb\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#4a93ff\"/><stop offset=\"1\" stop-color=\"#1d5fd6\"/></linearGradient>"
+        "<linearGradient id=\"lgw\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#6f93c4\"/><stop offset=\"1\" stop-color=\"#0c1a33\"/></linearGradient></defs>"
+        "<rect width=\"64\" height=\"64\" rx=\"8\" fill=\"url(#lgb)\"/>"
+        /* rails running towards the viewer, with two sleepers */
+        "<path d=\"M25 49 L15 61 M39 49 L49 61\" stroke=\"#fff\" stroke-width=\"3.2\" stroke-linecap=\"round\"/>"
+        "<path d=\"M20.5 55.5 H43.5\" stroke=\"#fff\" stroke-width=\"2.6\" stroke-linecap=\"round\" opacity=\".7\"/>"
+        /* body shell */
+        "<path d=\"M16 43 V24 C16 12 23 7 32 7 C41 7 48 12 48 24 V43 C48 47.5 45 50 41 50 H23 C19 50 16 47.5 16 43 Z\" "
+        "fill=\"#fff\"/>"
+        /* windscreen */
+        "<path d=\"M21 28 V23.5 C21 16 26 12.5 32 12.5 C38 12.5 43 16 43 23.5 V28 Q43 31 40 31 H24 Q21 31 21 28 Z\" "
+        "fill=\"url(#lgw)\"/>"
+        "<path d=\"M25 27 L29 16.5\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" opacity=\".35\"/>"
+        /* saffron band and headlamps */
+        "<rect x=\"16\" y=\"34\" width=\"32\" height=\"5\" fill=\"#f47216\"/>"
+        "<circle cx=\"23.5\" cy=\"44.3\" r=\"2.6\" fill=\"#ffc93c\"/><circle cx=\"40.5\" cy=\"44.3\" r=\"2.6\" fill=\"#ffc93c\"/>"
+        "<rect x=\"28.5\" y=\"42.8\" width=\"7\" height=\"3\" rx=\"1.5\" fill=\"#c7d0dc\"/>"
+        "</svg>");
+}
+
+/* ------------------------------------------------------------------ */
 
 int art_render(const char *name, StrBuf *b) {
     if (strcmp(name, "sky") == 0)    { art_sky(b);    return 1; }
@@ -747,6 +946,7 @@ int art_render(const char *name, StrBuf *b) {
     if (strcmp(name, "night") == 0)  { art_night(b);  return 1; }
     if (strcmp(name, "tear") == 0)   { art_tear(b);   return 1; }
     if (strcmp(name, "train") == 0)  { art_train(b);  return 1; }
+    if (strcmp(name, "logo") == 0)   { art_logo(b);   return 1; }
     if (strncmp(name, "city-", 5) == 0 && name[5] != '\0' && strlen(name) < 40) {
         char slug[40];
         art_slug(name + 5, slug, sizeof(slug));
