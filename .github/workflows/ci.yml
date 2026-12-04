@@ -1,0 +1,49 @@
+name: Build & test (Linux + Docker)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile (strict C99, warnings are errors)
+        run: gcc -std=c99 -Wall -Wextra -Wpedantic -Werror -O2 -Iinclude src/*.c -o railtkt -lm
+
+      - name: Smoke test the running server
+        run: |
+          PORT=8099 DATA_DIR="$RUNNER_TEMP/data" ./railtkt > server.log 2>&1 &
+          for i in $(seq 1 40); do curl -fs http://127.0.0.1:8099/healthz && break; sleep 0.25; done
+          D=$(date -d tomorrow +%F)
+          for p in / /trains /pnr /login /register "/search?from=New+Delhi&to=Agra&date=$D" \
+                   /art/sky.svg /art/train.svg /art/city-agra.svg /art/city-hyderabad.svg; do
+            curl -fs -o /dev/null "http://127.0.0.1:8099$p" && echo "OK  $p"
+          done
+          curl -fs -c jar -o /dev/null -d "next=%2F&fullname=Ci+Tester&username=citest&password=pass123&password2=pass123" \
+               http://127.0.0.1:8099/register
+          curl -fs -b jar -o /dev/null -d "train=10001&date=$D&cls=SL&step=confirm&p1n=Ci+Tester&p1a=30&p1g=M" \
+               http://127.0.0.1:8099/book
+          curl -fs -b jar -o ticket.pdf "http://127.0.0.1:8099/ticket.pdf?pnr=4210000001"
+          head -c 8 ticket.pdf | grep -q '%PDF-1.4' && echo "OK  PDF ticket generated"
+          kill %1
+          cat server.log
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t railtkt .
+      - name: Run container and check health
+        run: |
+          docker run -d -p 8098:8080 --name rt railtkt
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:8098/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs rt
+          exit 1
