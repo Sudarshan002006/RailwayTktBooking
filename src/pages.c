@@ -286,7 +286,7 @@ static void page_head(App *a, Request *req, Response *res, const char *title, in
     E(title);
     S(DOT APP_NAME "</title><link rel=\"icon\" href=\"/art/train.svg\"><style>");
     emit_style(&res->body);
-    P("</style></head><body><div class=\"progress\"></div><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
+    P("</style></head><body><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
       "<a class=\"logo\" href=\"/\">", over ? " over" : "");
     S("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\">"
       "<path d=\"M4 17c4-1 6-6 10-9s6-3 6-3\"/><path d=\"M4 21h16\"/><circle cx=\"17\" cy=\"6\" r=\"1.6\" fill=\"currentColor\"/>"
@@ -353,9 +353,6 @@ static void banner(App *a, Request *req, Response *res, const char *title, const
     S("<section class=\"banner\"><div class=\"bg\" style=\"background-image:url(");
     S(bg);
     S(")\"></div>");
-    if (strcmp(bg, "/art/sky.svg") == 0) {
-        S("<div class=\"drift d1\"></div>");          /* clouds keep moving behind the title */
-    }
     S("<div class=\"shade\"></div><div class=\"wrap\">");
     if (kicker != NULL) {
         S("<div class=\"crumbs\">");
@@ -709,8 +706,7 @@ static void page_home(App *a, Request *req, Response *res) {
       "<span class=\"w\" style=\"animation-delay:.24s\">the</span> <span class=\"w\" style=\"animation-delay:.32s\">ride.</span></h1>"
       "<p class=\"lead\">Search trains across India, watch berths fill up in real time, book for six and carry your "
       "ticket as a PDF &mdash; all from one fast, simple site.</p></div>"
-      "<div class=\"birds\"><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg></div>"
-      "<div class=\"track\"><span class=\"car\"><img src=\"/art/train.svg\" alt=\"Train\"></span></div>"
+      "<div class=\"track\"><img src=\"/art/train.svg\" alt=\"Train\"></div>"
       "<div class=\"wrap\"><form class=\"panel\" method=\"get\" action=\"/search\">"
       "<div class=\"f\"><label>From</label>");
     station_select(a, res, "from", "New Delhi");
@@ -824,15 +820,6 @@ static void page_home(App *a, Request *req, Response *res) {
                 E(routes[i].t->from);
                 S(" " ARROW " ");
                 E(routes[i].t->to);
-                S("</span>");
-            }
-        }
-        /* second row of station names scrolls the other way */
-        S("</div><div class=\"mq rev\">");
-        for (rep = 0; rep < 4; rep++) {
-            for (i = 0; i < nst; i++) {
-                S("<span>");
-                E(stations[i]);
                 S("</span>");
             }
         }
