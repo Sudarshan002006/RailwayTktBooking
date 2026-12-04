@@ -286,7 +286,7 @@ static void page_head(App *a, Request *req, Response *res, const char *title, in
     E(title);
     S(DOT APP_NAME "</title><link rel=\"icon\" href=\"/art/train.svg\"><style>");
     emit_style(&res->body);
-    P("</style></head><body><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
+    P("</style></head><body><div class=\"progress\"></div><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
       "<a class=\"logo\" href=\"/\">", over ? " over" : "");
     S("<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\">"
       "<path d=\"M4 17c4-1 6-6 10-9s6-3 6-3\"/><path d=\"M4 21h16\"/><circle cx=\"17\" cy=\"6\" r=\"1.6\" fill=\"currentColor\"/>"
@@ -352,7 +352,11 @@ static void banner(App *a, Request *req, Response *res, const char *title, const
     page_head(a, req, res, title, 1);
     S("<section class=\"banner\"><div class=\"bg\" style=\"background-image:url(");
     S(bg);
-    S(")\"></div><div class=\"shade\"></div><div class=\"wrap\">");
+    S(")\"></div>");
+    if (strcmp(bg, "/art/sky.svg") == 0) {
+        S("<div class=\"drift d1\"></div>");          /* clouds keep moving behind the title */
+    }
+    S("<div class=\"shade\"></div><div class=\"wrap\">");
     if (kicker != NULL) {
         S("<div class=\"crumbs\">");
         E(kicker);
@@ -372,7 +376,7 @@ static void banner(App *a, Request *req, Response *res, const char *title, const
 
 static void footer(Response *res) {
     S("<footer><div class=\"wrap\"><div class=\"fgrid\"><div><div class=\"brandbox\" style=\"display:inline-flex;"
-      "box-shadow:none\"><span class=\"logo\">Rail<b>Tkt</b></span></div><p style=\"margin-top:18px;max-width:380px\">"
+      "box-shadow:none\"><span class=\"logo\"><span>Rail<b>Tkt</b></span></span></div><p style=\"margin-top:18px;max-width:380px\">"
       "A complete railway reservation website written entirely in C99 &mdash; its own web server, linked lists, a FIFO "
       "waiting queue, a PDF writer and generated artwork.</p></div>"
       "<div><h4>Travel</h4><a href=\"/\">Book a ticket</a><a href=\"/trains\">Timetable</a><a href=\"/pnr\">PNR status</a>"
@@ -705,7 +709,8 @@ static void page_home(App *a, Request *req, Response *res) {
       "<span class=\"w\" style=\"animation-delay:.24s\">the</span> <span class=\"w\" style=\"animation-delay:.32s\">ride.</span></h1>"
       "<p class=\"lead\">Search trains across India, watch berths fill up in real time, book for six and carry your "
       "ticket as a PDF &mdash; all from one fast, simple site.</p></div>"
-      "<div class=\"track\"><img src=\"/art/train.svg\" alt=\"Train\"></div>"
+      "<div class=\"birds\"><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg><svg viewBox=\"0 0 24 10\"><path d=\"M1 7Q6 1 12 7Q18 1 23 7\"/></svg></div>"
+      "<div class=\"track\"><span class=\"car\"><img src=\"/art/train.svg\" alt=\"Train\"></span></div>"
       "<div class=\"wrap\"><form class=\"panel\" method=\"get\" action=\"/search\">"
       "<div class=\"f\"><label>From</label>");
     station_select(a, res, "from", "New Delhi");
@@ -819,6 +824,15 @@ static void page_home(App *a, Request *req, Response *res) {
                 E(routes[i].t->from);
                 S(" " ARROW " ");
                 E(routes[i].t->to);
+                S("</span>");
+            }
+        }
+        /* second row of station names scrolls the other way */
+        S("</div><div class=\"mq rev\">");
+        for (rep = 0; rep < 4; rep++) {
+            for (i = 0; i < nst; i++) {
+                S("<span>");
+                E(stations[i]);
                 S("</span>");
             }
         }
@@ -1193,7 +1207,7 @@ static void book_form(App *a, Request *req, Response *res, const Train *t, int c
     hidden(res, "date", date);
     hidden(res, "cls", t->cls[ci].code);
     hidden(res, "step", "review");
-    S("<div class=\"tbl\"><table><tr><th>#</th><th>Full name</th><th style=\"width:120px\">Age</th>"
+    S("<div class=\"tbl paxtbl\"><table><tr><th>#</th><th>Full name</th><th style=\"width:120px\">Age</th>"
       "<th style=\"width:160px\">Gender</th></tr>");
     for (i = 0; i < MAX_PAX; i++) {
         const Passenger *p = i < npax ? &pax[i] : NULL;
@@ -1203,7 +1217,7 @@ static void book_form(App *a, Request *req, Response *res, const Train *t, int c
         if (p) {
             E(p->name);
         }
-        P("\"%s></td><td><input name=\"p%da\" type=\"number\" min=\"1\" max=\"120\" value=\"",
+        P("\"%s></td><td><input name=\"p%da\" type=\"number\" min=\"1\" max=\"120\" placeholder=\"Age\" value=\"",
           i == 0 ? " required" : "", i + 1);
         if (p && p->age > 0) {
             P("%d", p->age);
