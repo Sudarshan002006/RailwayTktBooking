@@ -1,6 +1,0 @@
-{
-  "name": "Express 12001 — C99 Railway Reservation Project",
-  "description": "Complete modular C99 Railway Reservation Waiting List project with custom Linked List, FIFO Queue, cross-platform HTTP socket server, diagrams, test cases, and viva Q&A.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
