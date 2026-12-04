@@ -18,7 +18,8 @@ into a dash:
 
 Tips
 ----
-- Landscape photos about 1600 pixels wide work best; keep each file under
+- Landscape photos about 1280 pixels wide (progressive JPEG, quality ~75) work
+  best; keep each file under
   8 MB (larger files are ignored). The site crops them to fit each frame.
 - Only lower-case letters, digits and dashes are allowed in the name.
 - List the photographer and licence of every photo in CREDITS.md in this

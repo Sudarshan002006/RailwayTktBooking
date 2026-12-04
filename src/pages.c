@@ -397,9 +397,14 @@ static void brand(Response *res) {
     S("<span>Rail<b>Tkt</b></span>");
 }
 
+/* Set by page_head() so the footer can show the right account links */
+static int g_signed_in = 0;
+
 /* over = 1 lays the header transparently over a hero or banner image */
 static void page_head(App *a, Request *req, Response *res, const char *title, int over) {
     const User *u = me(a, req);
+
+    g_signed_in = (u != NULL);
 
     theme_ready();
     S("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -451,7 +456,13 @@ static void page_head(App *a, Request *req, Response *res, const char *title, in
         P("<a class=\"avatar\" href=\"/account\" title=\"My account\" aria-label=\"My account\">%c</a>",
           toupper((unsigned char)u->fullname[0]));
     } else {
-        S("<a class=\"link hide-sm\" href=\"/login\">Sign in</a><a class=\"btn\" href=\"/register\">Get started</a>");
+        if (strcmp(req->path, "/register") == 0) {
+            S("<a class=\"btn\" href=\"/login\">Sign in</a>");      /* not a link to the page itself */
+        } else if (strcmp(req->path, "/login") == 0) {
+            S("<a class=\"btn\" href=\"/register\">Get started</a>");
+        } else {
+            S("<a class=\"link hide-sm\" href=\"/login\">Sign in</a><a class=\"btn\" href=\"/register\">Get started</a>");
+        }
     }
     S("</div></div></header>");
 }
@@ -500,6 +511,16 @@ static void banner(App *a, Request *req, Response *res, const char *title, const
     flash(req, res);
 }
 
+/* banner() with the photo (or drawing) of a city behind the heading */
+static void city_banner(App *a, Request *req, Response *res, const char *title, const char *kicker,
+                        const char *heading, const char *sub, const char *station) {
+    StrBuf bg;
+    sb_init(&bg, 64);
+    city_url(&bg, station);
+    banner(a, req, res, title, kicker, heading, sub, bg.error ? "/art/sky.svg?v=" ART_V : bg.data);
+    sb_free(&bg);
+}
+
 /* A small rangoli: eight petals around a dot, used as a section divider */
 static void ornament(Response *res) {
     int i;
@@ -526,11 +547,19 @@ static void footer(Response *res) {
       "A complete railway reservation website written entirely in C99 &mdash; its own web server, linked lists, a FIFO "
       "waiting queue, a PDF writer and generated artwork.</p><p class=\"yatra\">" YATRA "Shubh Yatra &mdash; have a "
       "happy journey.</p></div>"
-      "<div><h4>Travel</h4><a href=\"/\">Book a ticket</a><a href=\"/trains\">Timetable</a><a href=\"/pnr\">PNR status</a>"
-      "<a href=\"/mybookings\">My trips</a></div>"
-      "<div><h4>Account</h4><a href=\"/login\">Sign in</a><a href=\"/register\">Create account</a><a href=\"/account\">"
-      "Change password</a></div>"
-      "<div><h4>Project</h4><a href=\"/admin\">Admin dashboard</a><a href=\"/admin/chart\">Reservation chart</a>"
+      "<div><h4>Travel</h4><a href=\"/\">Book a ticket</a><a href=\"/trains\">Timetable</a><a href=\"/pnr\">PNR status</a>");
+    if (!g_signed_in) {
+        S("<a href=\"/mybookings\">My trips</a>");
+    }
+    S("</div><div><h4>Account</h4>");
+    if (g_signed_in) {
+        S("<a href=\"/mybookings\">My trips</a><a href=\"/account\">Account</a>"
+          "<form method=\"post\" action=\"/logout\"><button class=\"flink\">Log out</button></form>");
+    } else {
+        S("<a href=\"/login\">Sign in</a><a href=\"/register\">Create account</a><a href=\"/account\">"
+          "Change password</a>");
+    }
+    S("</div><div><h4>Project</h4><a href=\"/admin\">Admin dashboard</a><a href=\"/admin/chart\">Reservation chart</a>"
       "<a href=\"/healthz\">System status</a>");
     if (credits != NULL) {
         fclose(credits);
@@ -990,8 +1019,8 @@ static void page_home(App *a, Request *req, Response *res) {
 
     /* ---------------- Destinations ---------------- */
     S("<section class=\"blk\"><div class=\"wrap\"><div class=\"spread rv\"><h2 class=\"h2\">Popular <em>routes</em>,<br>"
-      "ready when you are.</h2><p class=\"sub\" style=\"max-width:420px\">Every picture here is drawn by the C program "
-      "itself &mdash; landmarks, skies and all. Tap a route to see tomorrow&rsquo;s trains.</p></div><div class=\"bento\">");
+      "ready when you are.</h2><p class=\"sub\" style=\"max-width:420px\">Real landmarks at the end of every line &mdash; tap a "
+      "city to see tomorrow&rsquo;s trains. Where no photo is on file, the C program paints the scene itself.</p></div><div class=\"bento\">");
     {
     const char *seen[MAX_TRAINS];
     int nseen = 0;
@@ -1052,7 +1081,9 @@ static void page_home(App *a, Request *req, Response *res) {
     S("</a></div></div></div></section>");
 
     /* ---------------- CTA ---------------- */
-    S("<section class=\"wrap\" style=\"padding-bottom:20px\"><div class=\"cta rv\"><h2>Turn plans<br>into journeys.</h2>"
+    S("<section class=\"wrap\" style=\"padding-bottom:20px\"><div class=\"cta rv\">");
+    city_img(res, "Agra", NULL);
+    S("<h2>Turn plans<br>into journeys.</h2>"
       "<div class=\"spread\" style=\"align-items:flex-end\"><p>Day trains, night trains, a seat by the window &mdash; "
       "your next trip is a few clicks away.</p><a class=\"btn white lg\" href=\"");
     search_link(res, "New Delhi", "Agra", tomorrow);
@@ -1585,8 +1616,8 @@ static void page_ticket(App *a, Request *req, Response *res) {
     {
         char heading[40];
         snprintf(heading, sizeof(heading), "PNR %s", b->pnr);
-        banner(a, req, res, "E-ticket", "Electronic reservation slip", heading,
-               "Your boarding pass. Download it as a PDF or print it.", "/art/sky.svg?v=" ART_V);
+        city_banner(a, req, res, "E-ticket", "Electronic reservation slip", heading,
+                    "Your boarding pass. Download it as a PDF or print it.", t->from);
     }
     S("<div class=\"layout\"><div><div class=\"pass\"><div class=\"tri\"></div><div class=\"pass-top\"><div class=\"bg\" "
       "style=\"background-image:url(");
@@ -1687,10 +1718,18 @@ static void page_pnr(App *a, Request *req, Response *res) {
     int i;
 
     qget(req, "pnr", pnr, sizeof(pnr));
-    banner(a, req, res, "PNR status", "PNR enquiry", "Where's my ticket?",
-           "Enter a 10-digit PNR to see live booking and berth status.", "/art/night.svg?v=" ART_V);
-    S("<div class=\"layout\"><div>");
     b = pnr[0] ? rail_find_booking(a, pnr) : NULL;
+    {
+        const Train *bt = b != NULL ? rail_find_train(a, b->train) : NULL;
+        if (bt != NULL) {
+            city_banner(a, req, res, "PNR status", "PNR enquiry", "Where's my ticket?",
+                        "Enter a 10-digit PNR to see live booking and berth status.", bt->to);
+        } else {
+            banner(a, req, res, "PNR status", "PNR enquiry", "Where's my ticket?",
+                   "Enter a 10-digit PNR to see live booking and berth status.", "/art/night.svg?v=" ART_V);
+        }
+    }
+    S("<div class=\"layout\"><div>");
     if (pnr[0] != '\0' && b == NULL) {
         alert_bad(res, "No ticket found with that PNR. Check the number and try again.");
     }
@@ -1825,9 +1864,15 @@ static void cancel_form(App *a, Request *req, Response *res, Booking *b, const c
     double h = booking_hours_left(a, b);
     char heading[40];
 
+    const Train *ct = rail_find_train(a, b->train);
     snprintf(heading, sizeof(heading), "Cancel PNR %s", b->pnr);
-    banner(a, req, res, "Cancel ticket", "Cancellation", heading,
-           "Choose who to cancel. Refunds depend on the time left before departure.", "/art/night.svg?v=" ART_V);
+    if (ct != NULL) {
+        city_banner(a, req, res, "Cancel ticket", "Cancellation", heading,
+                    "Choose who to cancel. Refunds depend on the time left before departure.", ct->to);
+    } else {
+        banner(a, req, res, "Cancel ticket", "Cancellation", heading,
+               "Choose who to cancel. Refunds depend on the time left before departure.", "/art/night.svg?v=" ART_V);
+    }
     if (err != NULL) {
         alert_bad(res, err);
     }
@@ -2517,7 +2562,23 @@ static void serve_art(Request *req, Response *res) {
  * a-z, 0-9 and '-' with a known picture extension are accepted, so a request
  * can never reach a file outside that folder.
  */
+/*
+ * Photos are kept in memory after the first request (up to PHOTO_CACHE_BYTES
+ * in all) and re-read from disk at most once a minute, so a replaced file
+ * still shows up without a restart.
+ */
+#define PHOTO_SLOTS       32
+#define PHOTO_CACHE_BYTES (24L * 1024 * 1024)
+
 static void serve_img(Request *req, Response *res) {
+    static struct {
+        char name[64];
+        char *data;
+        size_t len;
+        time_t loaded;
+    } memo[PHOTO_SLOTS];
+    static int used = 0;
+    static long cached = 0;
     const char *name = req->path + 5;
     const char *dot = strrchr(name, '.');
     const char *type = NULL;
@@ -2525,7 +2586,9 @@ static void serve_img(Request *req, Response *res) {
     char chunk[16384];
     size_t n;
     long total = 0;
+    time_t now = time(NULL);
     FILE *f;
+    int i;
 
     res->status = 404;
     if (dot == NULL || dot == name || strlen(name) > 60) {
@@ -2542,8 +2605,25 @@ static void serve_img(Request *req, Response *res) {
     if (type == NULL) {
         return;
     }
+    /* a link with ?v=<size> never changes its content, so it may be kept for a year */
+    res->cache_secs = strncmp(req->query, "v=", 2) == 0 ? 31536000 : 86400;
+    res->ctype = type;
+
+    for (i = 0; i < used; i++) {
+        if (strcmp(memo[i].name, name) == 0) {
+            break;
+        }
+    }
+    if (i < used && now - memo[i].loaded <= 60) {
+        sb_putn(&res->body, memo[i].data, memo[i].len);
+        res->status = 200;
+        return;
+    }
+
     f = images_open(name);
     if (f == NULL) {
+        res->cache_secs = 0;
+        res->ctype = NULL;
         return;
     }
     while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
@@ -2556,11 +2636,33 @@ static void serve_img(Request *req, Response *res) {
     fclose(f);
     if (total > MAX_PHOTO_BYTES || res->body.error) {
         res->body.len = 0;                          /* too large to serve: act as if missing */
+        res->cache_secs = 0;
+        res->ctype = NULL;
         return;
     }
     res->status = 200;
-    res->ctype = type;
-    res->cache_secs = 86400;
+
+    /* remember it: refresh an existing slot or take a new one if there is room */
+    if (i < used) {
+        cached -= (long)memo[i].len;
+        free(memo[i].data);
+        memo[i].data = NULL;
+        memo[i].len = 0;
+    } else if (used < PHOTO_SLOTS && cached + total <= PHOTO_CACHE_BYTES) {
+        str_copy(memo[i].name, sizeof(memo[i].name), name);
+        used++;
+    } else {
+        return;
+    }
+    memo[i].data = (char *)malloc(res->body.len > 0 ? res->body.len : 1);
+    memo[i].loaded = now;
+    if (memo[i].data != NULL) {
+        memcpy(memo[i].data, res->body.data, res->body.len);
+        memo[i].len = res->body.len;
+        cached += (long)memo[i].len;
+    } else {
+        memo[i].loaded = 0;                         /* no memory: read from disk next time */
+    }
 }
 
 /* GET /credits: shows images/CREDITS.md (photographers and licences) as plain text */

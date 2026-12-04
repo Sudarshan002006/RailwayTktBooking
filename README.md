@@ -48,7 +48,8 @@ optional extra (see [City photos](#city-photos-optional)).
   - every repeating animation moves only `transform` / `opacity`, so the pages stay smooth
 - Small Indian touches: a saffron-white-green hairline, a rangoli divider, kites in the sky and a
   "Shubh Yatra" (happy journey) greeting
-- Fast by design: the theme is one cached `/style.css`, and each generated picture is drawn once and kept in memory
+- Fast by design: the theme is one cached `/style.css`, each generated picture is drawn once and kept in memory, and
+  the server serves whichever connection has its request ready first, so an idle browser connection never stalls a page
 
 ## City photos (optional)
 
@@ -57,6 +58,15 @@ uses it for that city instead of the drawing, for example `images/city-new-delhi
 `images/city-mumbai-central.jpg`. Remove the file and the drawing comes back. Details are in
 `images/README.txt`; photographers and licences go in `images/CREDITS.md`, which the site shows at `/credits`.
 Set the `IMAGES_DIR` environment variable to keep the photos in another folder.
+
+The repository ships 18 city photos from Wikimedia Commons (credited at `/credits` and in `images/CREDITS.md`),
+resized to about 1280 px and saved as progressive JPEGs (90-350 KB each). They appear on the destination cards,
+the search and booking banners, the e-ticket header, trip cards and PNR results; below-the-fold pictures load
+lazily. Photos are kept in server memory after the first request and the browser caches each one for a year (the
+`?v=` number in the link changes whenever a file is replaced). The Docker image copies the `images` folder too.
+
+The site's logo (a square train front) is drawn by the program at `/art/logo.svg` and used as the browser-tab icon,
+in the header and in the footer.
 
 ## Run it on your computer
 
@@ -180,6 +190,10 @@ queues and does not need to change.
 - Passwords are stored as a random salt plus SHA-256, iterated 5000 times. The plain password is never saved.
 - Sessions use a random 64-character token in an `HttpOnly`, `SameSite=Lax` cookie, marked `Secure` behind HTTPS.
 - All user text is HTML-escaped before it is shown, and every input is validated.
-- A strict Content-Security-Policy is sent: no scripts at all, and images only from the site itself.
+- A strict Content-Security-Policy is sent: no scripts at all (`default-src 'none'`), styles only from the site's own
+  `/style.css` (plus the small inline `style` attributes the pages use), images only from the site itself, and the
+  site cannot be framed.
+- Photo names under `/img/` are checked against a strict pattern (lower-case letters, digits and dashes plus a known
+  image extension), so no other file can be read through that route.
 - Locally the server listens only on `localhost`. With `PORT` set (cloud) it listens on all interfaces.
 - Payment is simulated. This is a college project, not a real ticketing service.
