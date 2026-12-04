@@ -236,48 +236,210 @@ static void art_tear(StrBuf *b) {
 /* ------------------------------------------------------------------ */
 
 static void art_train(StrBuf *b) {
+    /* Layout (all in viewBox units): two cab cars with a 120-wide nose each,
+       four plain coaches between them. Body y 18..96, wheels touch y 121. */
+    const int cars = 6;
+    const int nose = 120;          /* length of the streamlined cab end   */
+    const int end_len = 254;       /* cab car = nose + passenger section  */
+    const int mid_len = 176;       /* ordinary coach                      */
+    int c;
     int i;
-    const int coaches = 6;
-    const int cw = 180;
-    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1220 124\">"
-        "<defs><linearGradient id=\"body\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
-        "<stop offset=\"0\" stop-color=\"#ffffff\"/><stop offset=\".6\" stop-color=\"#eef2f7\"/>"
-        "<stop offset=\"1\" stop-color=\"#cfd8e3\"/></linearGradient>"
-        "<linearGradient id=\"glass\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
-        "<stop offset=\"0\" stop-color=\"#1d2b4a\"/><stop offset=\"1\" stop-color=\"#34507f\"/></linearGradient></defs>");
-    /* pantograph */
-    sb_puts(b, "<path d=\"M380 22 L400 6 L430 6 M400 6 L420 22\" stroke=\"#56627a\" stroke-width=\"2.5\" fill=\"none\"/>");
-    /* body with aerodynamic nose */
-    sb_puts(b, "<path fill=\"url(#body)\" stroke=\"#b8c3d1\" stroke-width=\"1\" "
-               "d=\"M6 24 Q6 20 12 20 L1085 20 C1140 20 1186 46 1212 78 Q1218 88 1206 92 L6 92 Z\"/>");
-    /* livery stripes */
-    sb_puts(b, "<path fill=\"#2f7bf6\" d=\"M6 68 L1170 68 C1186 72 1200 78 1210 86 L6 86 Z\"/>"
-               "<path fill=\"#f25c19\" d=\"M6 62 L1150 62 L1166 67 L6 67 Z\"/>");
-    for (i = 0; i < coaches; i++) {
-        int x = 6 + i * cw;
-        /* window band and door */
-        sb_printf(b, "<rect x=\"%d\" y=\"32\" width=\"%d\" height=\"20\" rx=\"5\" fill=\"url(#glass)\"/>", x + 14, cw - 52);
-        sb_printf(b, "<rect x=\"%d\" y=\"30\" width=\"14\" height=\"52\" rx=\"2\" fill=\"#dde4ee\" stroke=\"#aab6c6\"/>", x + cw - 30);
-        sb_printf(b, "<rect x=\"%d\" y=\"34\" width=\"8\" height=\"16\" rx=\"2\" fill=\"#3a5683\"/>", x + cw - 27);
-        if (i > 0) {
-            sb_printf(b, "<rect x=\"%d\" y=\"22\" width=\"3\" height=\"70\" fill=\"#9aa8ba\"/>", x - 2);
-        }
-        /* bogies */
-        sb_printf(b, "<rect x=\"%d\" y=\"92\" width=\"44\" height=\"8\" rx=\"3\" fill=\"#2a3346\"/>"
-                     "<circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/><circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/>"
-                     "<circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/><circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/>",
-                  x + 18, x + 29, x + 51, x + 29, x + 51);
-        sb_printf(b, "<rect x=\"%d\" y=\"92\" width=\"44\" height=\"8\" rx=\"3\" fill=\"#2a3346\"/>"
-                     "<circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/><circle cx=\"%d\" cy=\"104\" r=\"8\" fill=\"#1b2130\"/>"
-                     "<circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/><circle cx=\"%d\" cy=\"104\" r=\"3\" fill=\"#8592a8\"/>",
-                  x + cw - 70, x + cw - 59, x + cw - 37, x + cw - 59, x + cw - 37);
+
+    sb_puts(b, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1220 124\"><defs>"
+        /* body shell: grey roof fairing, bright shoulder, shaded lower side */
+        "<linearGradient id=\"tb\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"18\" x2=\"0\" y2=\"96\">"
+        "<stop offset=\"0\" stop-color=\"#8f9aa9\"/><stop offset=\".07\" stop-color=\"#c9d0d9\"/>"
+        "<stop offset=\".11\" stop-color=\"#ffffff\"/><stop offset=\".55\" stop-color=\"#f3f5f8\"/>"
+        "<stop offset=\"1\" stop-color=\"#d3d9e1\"/></linearGradient>"
+        /* saffron livery band */
+        "<linearGradient id=\"ts\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"58\" x2=\"0\" y2=\"88\">"
+        "<stop offset=\"0\" stop-color=\"#ff9a3c\"/><stop offset=\".5\" stop-color=\"#f47216\"/>"
+        "<stop offset=\"1\" stop-color=\"#d9560b\"/></linearGradient>"
+        /* tinted side glass */
+        "<linearGradient id=\"tg\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"36\" x2=\"0\" y2=\"60\">"
+        "<stop offset=\"0\" stop-color=\"#4a6a92\"/><stop offset=\".45\" stop-color=\"#1e2f4c\"/>"
+        "<stop offset=\"1\" stop-color=\"#0d1524\"/></linearGradient>"
+        /* windscreen glass */
+        "<linearGradient id=\"tw\" gradientUnits=\"userSpaceOnUse\" x1=\"1130\" y1=\"24\" x2=\"1180\" y2=\"66\">"
+        "<stop offset=\"0\" stop-color=\"#5b7ea8\"/><stop offset=\".4\" stop-color=\"#1c2a44\"/>"
+        "<stop offset=\"1\" stop-color=\"#0a101c\"/></linearGradient>"
+        /* under-frame boxes and wheel tread */
+        "<linearGradient id=\"tu\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+        "<stop offset=\"0\" stop-color=\"#4b5462\"/><stop offset=\"1\" stop-color=\"#232831\"/></linearGradient>"
+        "<radialGradient id=\"tr\"><stop offset=\".55\" stop-color=\"#353d4a\"/>"
+        "<stop offset=\".8\" stop-color=\"#9aa4b2\"/><stop offset=\"1\" stop-color=\"#1a1e26\"/></radialGradient>"
+        "<clipPath id=\"tk\"><path d=\"M1096 18 L1114 18 C1148 18 1178 36 1196 60 "
+        "C1208 72 1216 80 1214 88 C1213 94 1206 97 1196 97 L1096 97 Z\"/></clipPath>");
+
+    /* one bogie, centred on x=0: two wheelsets, frame, axle boxes, springs */
+    sb_puts(b, "<g id=\"tbg\">");
+    for (i = -1; i <= 1; i += 2) {                 /* wheels: tread, rim, disc */
+        sb_printf(b, "<circle cx=\"%d\" cy=\"112\" r=\"9\" fill=\"url(#tr)\"/>"
+                     "<circle cx=\"%d\" cy=\"112\" r=\"5.2\" fill=\"#2a303b\" stroke=\"#6c7685\" stroke-width=\".7\"/>",
+                  i * 12, i * 12);
     }
-    /* cab windscreen, headlight, skirt */
-    sb_puts(b, "<path fill=\"url(#glass)\" d=\"M1092 28 C1132 30 1166 50 1182 66 L1118 66 Q1098 50 1092 28 Z\"/>"
-               "<ellipse cx=\"1200\" cy=\"84\" rx=\"7\" ry=\"3.5\" fill=\"#fff6c9\"/>"
-               "<rect x=\"6\" y=\"92\" width=\"1196\" height=\"4\" fill=\"#3b4559\"/>"
-               "<text x=\"560\" y=\"60\" font-family=\"Arial,Helvetica,sans-serif\" font-size=\"9\" "
-               "font-weight=\"700\" fill=\"#7a8aa3\" letter-spacing=\"3\">RAILTKT EXPRESS</text></svg>");
+    sb_puts(b, "<path d=\"M-25 103.5 H25 L22 108 H8 L5 112 H-5 L-8 108 H-22 Z\" fill=\"#3d4552\"/>"
+               "<path d=\"M-25 103.5 H25\" stroke=\"#6f7988\" stroke-width=\".8\"/>"
+               /* air spring and a diagonal damper */
+               "<rect x=\"-5\" y=\"98.5\" width=\"10\" height=\"6\" rx=\"2\" fill=\"#1d2129\"/>"
+               "<path d=\"M-3 100.5h6m-6 2h6\" stroke=\"#59616e\" stroke-width=\".6\"/>"
+               "<path d=\"M7 110.5 L17 105\" stroke=\"#c9a23a\" stroke-width=\"1.3\" stroke-linecap=\"round\"/>");
+    for (i = -1; i <= 1; i += 2) {                 /* coil spring, axle box, hub */
+        int wx = i * 12;
+        sb_printf(b, "<path d=\"M%d 104.6h5m-5 1.3h5m-5 1.3h5\" stroke=\"#aeb6c2\" stroke-width=\".6\"/>"
+                     "<rect x=\"%d\" y=\"108.5\" width=\"8\" height=\"7\" rx=\"1.4\" fill=\"#596372\"/>"
+                     "<circle cx=\"%d\" cy=\"112\" r=\"1.8\" fill=\"#c3cad4\"/>",
+                  wx - 2, wx - 4, wx);
+    }
+    sb_puts(b, "</g>");
+
+    /* the streamlined cab end, drawn facing right; mirrored for the tail */
+    sb_puts(b, "<g id=\"tc\">"
+        /* pilot / front valance under the nose */
+        "<path d=\"M1096 96 H1205 C1203 102 1194 106 1182 106 L1096 103 Z\" fill=\"#2b313b\"/>"
+        "<g clip-path=\"url(#tk)\">"
+        "<rect x=\"1094\" y=\"16\" width=\"126\" height=\"84\" fill=\"url(#tb)\"/>"
+        /* grey roof fairing carried down the nose along the roof line */
+        "<path d=\"M1110 18 H1114 C1148 18 1178 36 1196 60\" fill=\"none\" stroke=\"#aab3bf\" stroke-width=\"12\"/>"
+        /* saffron band swelling up to wrap the nose, grey lower band */
+        "<path d=\"M1096 72 C1120 72 1130 61 1150 61 L1222 61 V86 H1096 Z\" fill=\"url(#ts)\"/>"
+        "<path d=\"M1096 69.3 C1119 69.3 1129 58.3 1149 58.3 H1160\" fill=\"none\" stroke=\"#5b6470\" stroke-width=\"1.4\"/>"
+        "<rect x=\"1094\" y=\"86\" width=\"128\" height=\"12\" fill=\"#4a525e\"/>"
+        /* coupler cover: lighter hatch on the pointed lower nose */
+        "<path d=\"M1199 98 V90 Q1207 87.5 1216 87.5 V98 Z\" fill=\"#77818f\"/>"
+        "<path d=\"M1199 98 V90 Q1207 87.5 1216 87.5 M1206 88.6 V98\" fill=\"none\" stroke=\"#2f353f\" stroke-width=\".7\"/>"
+        /* soft shading where the nose turns away from the viewer */
+        "<path d=\"M1170 18 C1196 40 1212 70 1212 98 H1222 V18 Z\" fill=\"#1b2433\" opacity=\".10\"/>"
+        "</g>"
+        "<path d=\"M1096 18 L1114 18 C1148 18 1178 36 1196 60 C1208 72 1216 80 1214 88 "
+        "C1213 94 1206 97 1196 97 L1096 97\" fill=\"none\" stroke=\"#8792a1\" stroke-width=\".8\"/>");
+    sb_puts(b,
+        /* wrap-around windscreen with frame, reflection and wiper */
+        "<path d=\"M1128 25 C1152 25 1177 41 1193 62 L1154 62 C1142 62 1135 50 1128 25 Z\" "
+        "fill=\"url(#tw)\" stroke=\"#0b0f17\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/>"
+        "<path d=\"M1134 28 C1150 29 1166 38 1178 50 L1170 50 C1160 41 1148 34 1136 33 Z\" fill=\"#fff\" opacity=\".22\"/>"
+        "<path d=\"M1150 60 L1166 44\" stroke=\"#05070b\" stroke-width=\"1\" stroke-linecap=\"round\"/>"
+        /* cab side window and cab door seam */
+        "<path d=\"M1104 35 Q1104 33 1106 33 H1121 Q1124 33 1125 36 L1130 53 Q1130.5 55 1128 55 H1106 "
+        "Q1104 55 1104 53 Z\" fill=\"url(#tg)\" stroke=\"#0b0f17\" stroke-width=\".8\"/>"
+        "<path d=\"M1107 52 L1112 36\" stroke=\"#fff\" stroke-width=\"1.6\" opacity=\".2\"/>"
+        "<path d=\"M1100 29 V94 M1134 62 V94\" stroke=\"#7d8794\" stroke-width=\".6\" opacity=\".7\"/>"
+        /* LED headlight cluster in a dark pod, plus a small marker light */
+        "<path d=\"M1171 66.5 L1199 68 Q1205 72.5 1204.5 76.5 L1177 73.5 Q1172 71 1171 66.5 Z\" "
+        "fill=\"#161b25\" stroke=\"#3a4250\" stroke-width=\".6\"/>"
+        "<circle cx=\"1182\" cy=\"70.3\" r=\"3.6\" fill=\"#fff3b0\" opacity=\".35\"/>"
+        "<circle cx=\"1182\" cy=\"70.3\" r=\"2\" fill=\"#fffdf0\"/>"
+        "<circle cx=\"1190\" cy=\"71.3\" r=\"2\" fill=\"#fffdf0\"/>"
+        "<circle cx=\"1197.5\" cy=\"72.3\" r=\"1.6\" fill=\"#dfe9ff\"/>"
+        "<circle cx=\"1207\" cy=\"81.5\" r=\"1.7\" fill=\"#ffc04d\" stroke=\"#7a4a08\" stroke-width=\".4\"/>"
+        /* roof seam and horn hint above the cab */
+        "<path d=\"M1096 24.5 H1118\" stroke=\"#aab3bf\" stroke-width=\".6\"/>"
+        "</g></defs>");
+
+    for (c = 0; c < cars; c++) {
+        /* passenger (straight) section of this car runs from sx to ex */
+        int x0 = c == 0 ? 4 : 4 + end_len + (c - 1) * mid_len;
+        int sx = c == 0 ? x0 + nose : x0;
+        int ex = c == 0 ? x0 + end_len : (c == cars - 1 ? x0 + end_len - nose : x0 + mid_len);
+        int bx0 = sx + (c > 0 ? 3 : 0);            /* body is inset at the gangways */
+        int bx1 = ex - (c < cars - 1 ? 3 : 0);
+        int bg1 = c == 0 ? 70 : sx + 36;           /* bogie centres */
+        int bg2 = c == cars - 1 ? 1150 : ex - 36;
+        int band_x = sx + 28;
+        int band_w = ex - sx - 56;
+        int nwin = band_w / 23;
+        double win_w = (band_w - 4 - (nwin - 1) * 3) / (double)nwin;
+        int x;
+
+        /* under-frame: side skirt and equipment boxes between the bogies */
+        sb_printf(b, "<rect x=\"%d\" y=\"95\" width=\"%d\" height=\"7\" fill=\"#333a45\"/>", bx0 + 1, bx1 - bx0 - 2);
+        for (x = bg1 + 28, i = 0; x + 22 <= bg2 - 27; x += 25, i++) {
+            sb_printf(b, "<rect x=\"%d\" y=\"100\" width=\"22\" height=\"%d\" rx=\"1\" fill=\"url(#tu)\"/>"
+                         "<path d=\"M%d 104h14m-14 2.2h14\" stroke=\"#6b7482\" stroke-width=\".6\"/>",
+                      x, i % 2 ? 9 : 11, x + 4);
+        }
+        sb_printf(b, "<use href=\"#tbg\" x=\"%d\"/><use href=\"#tbg\" x=\"%d\"/>", bg1, bg2);
+
+        /* body shell with pinstripe, saffron band and grey lower band */
+        sb_printf(b, "<rect x=\"%d\" y=\"18\" width=\"%d\" height=\"78\" fill=\"url(#tb)\"/>"
+                     "<rect x=\"%d\" y=\"68.6\" width=\"%d\" height=\"1.4\" fill=\"#5b6470\"/>"
+                     "<rect x=\"%d\" y=\"72\" width=\"%d\" height=\"14\" fill=\"url(#ts)\"/>"
+                     "<rect x=\"%d\" y=\"86\" width=\"%d\" height=\"10\" fill=\"#4a525e\"/>"
+                     "<path d=\"M%d 18.4H%d M%d 96H%d\" stroke=\"#8792a1\" stroke-width=\".8\"/>"
+                     "<path d=\"M%d 24.5H%d\" stroke=\"#aab3bf\" stroke-width=\".6\"/>",
+                  bx0, bx1 - bx0, bx0, bx1 - bx0, bx0, bx1 - bx0, bx0, bx1 - bx0,
+                  bx0, bx1, bx0, bx1, bx0, bx1);
+
+        /* roof fairing panel lines */
+        sb_puts(b, "<path stroke=\"#6f7a89\" stroke-width=\".5\" opacity=\".6\" d=\"");
+        for (x = bx0 + 12; x < bx1 - 4; x += 20) {
+            sb_printf(b, "M%d 19v5", x);
+        }
+        sb_puts(b, "\"/>");
+
+        /* flush tinted window band: individual panes with slim pillars */
+        sb_printf(b, "<rect x=\"%d\" y=\"36\" width=\"%d\" height=\"24\" rx=\"4\" fill=\"#10151f\"/>", band_x, band_w);
+        for (i = 0; i < nwin; i++) {
+            double wx = band_x + 2 + i * (win_w + 3);
+            sb_printf(b, "<rect x=\"%.1f\" y=\"38\" width=\"%.1f\" height=\"20\" rx=\"2.5\" fill=\"url(#tg)\"/>"
+                         "<path d=\"M%.1f 56 L%.1f 40 h4 L%.1f 56 Z\" fill=\"#fff\" opacity=\".13\"/>",
+                      wx, win_w, wx + 3, wx + 9, wx + 7);
+        }
+        sb_printf(b, "<path d=\"M%d 38.6H%d\" stroke=\"#9fc0e6\" stroke-width=\".6\" opacity=\".55\"/>",
+                  band_x + 4, band_x + band_w - 4);
+
+        /* plug doors at both ends: thin outline, door window, handle, step */
+        for (i = 0; i < 2; i++) {
+            int dx = i == 0 ? sx + 9 : ex - 23;
+            sb_printf(b, "<rect x=\"%d\" y=\"29\" width=\"14\" height=\"66\" rx=\"2\" fill=\"#fff\" fill-opacity=\".08\" "
+                         "stroke=\"#6f7a89\" stroke-width=\".7\"/>"
+                         "<rect x=\"%d\" y=\"36\" width=\"8\" height=\"24\" rx=\"2.5\" fill=\"url(#tg)\" "
+                         "stroke=\"#10151f\" stroke-width=\".8\"/>"
+                         "<path d=\"M%d 56 L%d 40\" stroke=\"#fff\" stroke-width=\"1.2\" opacity=\".18\"/>"
+                         "<path d=\"M%d 64v5\" stroke=\"#4a525e\" stroke-width=\"1.1\" stroke-linecap=\"round\"/>"
+                         "<rect x=\"%d\" y=\"95\" width=\"16\" height=\"2\" fill=\"#c8ced6\"/>",
+                      dx, dx + 3, dx + 5, dx + 9, dx + (i == 0 ? 11 : 3), dx - 1);
+        }
+
+        /* roof-mounted AC units with louvres */
+        for (x = (sx + ex) / 2 - (nwin > 3 ? 46 : 18); x + 36 < ex - 10; x += 56) {
+            sb_printf(b, "<path d=\"M%d 18 l2 -5.5 h32 l2 5.5 Z\" fill=\"#b4bcc7\" stroke=\"#7c8695\" stroke-width=\".6\"/>"
+                         "<path d=\"M%d 14.4h20m-20 1.8h20\" stroke=\"#6f7a89\" stroke-width=\".6\"/>",
+                      x, x + 8);
+            if (nwin <= 3) {
+                break;                              /* cab cars carry a single unit */
+            }
+        }
+
+        /* single-arm pantograph on the second and fifth cars */
+        if (c == 1 || c == cars - 2) {
+            int px = ex - 26;
+            sb_printf(b, "<path d=\"M%d 18v-3m12 3v-3\" stroke=\"#a8553a\" stroke-width=\"2\"/>"
+                         "<path d=\"M%d 15h20\" stroke=\"#4a525e\" stroke-width=\"1.6\"/>"
+                         "<path d=\"M%d 15 L%d 9 L%d 3\" fill=\"none\" stroke=\"#3d4654\" stroke-width=\"1.5\" "
+                         "stroke-linejoin=\"round\"/>"
+                         "<path d=\"M%d 3h18\" stroke=\"#2a303b\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>",
+                      px, px - 4, px + 12, px - 6, px + 6, px - 3);
+        }
+
+        /* gangway bellows towards the next car: dark, ribbed, slightly inset */
+        if (c < cars - 1) {
+            sb_printf(b, "<rect x=\"%d\" y=\"22\" width=\"6\" height=\"73\" fill=\"#1d222b\"/>"
+                         "<path d=\"M%d 23v71m2 -71v71\" stroke=\"#4a525e\" stroke-width=\".6\"/>",
+                      ex - 3, ex - 1);
+        }
+    }
+
+    /* cab ends: the front as drawn, the tail mirrored with red tail lamps */
+    sb_puts(b, "<use href=\"#tc\"/><use href=\"#tc\" transform=\"translate(1220 0) scale(-1 1)\"/>"
+               "<circle cx=\"38\" cy=\"70.3\" r=\"2.1\" fill=\"#e23a2e\"/>"
+               "<circle cx=\"30\" cy=\"71.3\" r=\"2.1\" fill=\"#e23a2e\"/>"
+               "<circle cx=\"22.5\" cy=\"72.3\" r=\"1.7\" fill=\"#8e1d16\"/>"
+               "<circle cx=\"13\" cy=\"81.5\" r=\"1.8\" fill=\"#e23a2e\"/>"
+               /* the site's own name, small, on the leading coach */
+               "<text x=\"1029\" y=\"66.6\" text-anchor=\"middle\" font-family=\"Arial,Helvetica,sans-serif\" "
+               "font-size=\"6\" font-weight=\"700\" fill=\"#5b6470\" letter-spacing=\"1.5\">RAILTKT</text>"
+               "</svg>");
 }
 
 /* ------------------------------------------------------------------ */

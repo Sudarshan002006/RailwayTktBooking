@@ -284,7 +284,7 @@ static void page_head(App *a, Request *req, Response *res, const char *title, in
       "<meta name=\"description\" content=\"RailTkt - book train tickets, check PNR status and manage trips. "
       "Built entirely in C.\"><title>");
     E(title);
-    S(DOT APP_NAME "</title><link rel=\"icon\" href=\"/art/train.svg\"><style>");
+    S(DOT APP_NAME "</title><link rel=\"icon\" href=\"/art/train.svg?v=2\"><style>");
     emit_style(&res->body);
     P("</style></head><body><header class=\"top%s\"><div class=\"wrap bar\"><div class=\"brandbox\">"
       "<a class=\"logo\" href=\"/\">", over ? " over" : "");
@@ -402,7 +402,7 @@ static void error_page(App *a, Request *req, Response *res, int status,
                        const char *title, const char *msg) {
     res->status = status;
     banner(a, req, res, title, "Off the tracks", title, msg, "/art/night.svg");
-    S("<div class=\"card empty\"><img src=\"/art/train.svg\" alt=\"\" style=\"aspect-ratio:auto;object-fit:contain\">"
+    S("<div class=\"card empty\"><img src=\"/art/train.svg?v=2\" alt=\"\" style=\"aspect-ratio:auto;object-fit:contain\">"
       "<div class=\"row\" style=\"justify-content:center\"><a class=\"btn\" href=\"/\">Back to home</a>"
       "<a class=\"btn ghost\" href=\"/trains\">See all trains</a></div></div>");
     page_close(res);
@@ -706,7 +706,7 @@ static void page_home(App *a, Request *req, Response *res) {
       "<span class=\"w\" style=\"animation-delay:.24s\">the</span> <span class=\"w\" style=\"animation-delay:.32s\">ride.</span></h1>"
       "<p class=\"lead\">Search trains across India, watch berths fill up in real time, book for six and carry your "
       "ticket as a PDF &mdash; all from one fast, simple site.</p></div>"
-      "<div class=\"track\"><img src=\"/art/train.svg\" alt=\"Train\"></div>"
+      "<div class=\"track\"><img src=\"/art/train.svg?v=2\" alt=\"Train\"></div>"
       "<div class=\"wrap\"><form class=\"panel\" method=\"get\" action=\"/search\">"
       "<div class=\"f\"><label>From</label>");
     station_select(a, res, "from", "New Delhi");
@@ -1740,7 +1740,7 @@ static void auth_page(App *a, Request *req, Response *res, int is_register,
                       const char *err, const char *username, const char *fullname, const char *next) {
     page_head(a, req, res, is_register ? "Create account" : "Sign in", 1);
     S("<div class=\"auth\"><div class=\"auth-art\"><div class=\"bg\"></div><div class=\"rail\">"
-      "<img src=\"/art/train.svg\" alt=\"\"></div>");
+      "<img src=\"/art/train.svg?v=2\" alt=\"\"></div>");
     if (is_register) {
         S("<blockquote>The journey of a thousand miles begins with a single ticket.</blockquote>"
           "<p class=\"muted\">Create a free account to book, track and cancel trips.</p>");
@@ -2293,7 +2293,7 @@ void handle_request(App *a, Request *req, Response *res) {
     } else if (strncmp(p, "/art/", 5) == 0 && get) {
         serve_art(req, res);
     } else if (strcmp(p, "/favicon.ico") == 0) {
-        redirect(res, "/art/train.svg");
+        redirect(res, "/art/train.svg?v=2");
     } else if (strcmp(p, "/healthz") == 0) {
         res->ctype = "text/plain; charset=UTF-8";
         sb_printf(&res->body, "ok - %d trains, %d users, %d bookings\n", a->ntrains, a->nusers, a->nbookings);
