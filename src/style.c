@@ -562,4 +562,13 @@ void emit_style(StrBuf *b) {
         "@media(max-width:380px){.who .btn{display:none}.tiles{grid-template-columns:1fr}"
         ".panel{grid-template-columns:1fr}.panel .f{border-right:0}.dates{gap:4px}.dates a b{font-size:17px}}"
     );
+
+    /* "Luma" loader: two outlines chase each other around a square */
+    sb_puts(b,
+        ".luma{position:relative;width:65px;aspect-ratio:1;margin:0 auto 22px;color:var(--ink)}"
+        ".luma span{position:absolute;border-radius:50px;box-shadow:inset 0 0 0 3px currentColor;animation:luma 2.5s infinite}"
+        ".luma span+span{color:var(--blue);animation-delay:-1.25s}"
+        "@keyframes luma{0%{inset:0 35px 35px 0}12.5%{inset:0 35px 0 0}25%{inset:35px 35px 0 0}37.5%{inset:35px 0 0 0}"
+        "50%{inset:35px 0 0 35px}62.5%{inset:0 0 0 35px}75%{inset:0 0 35px 35px}87.5%{inset:0 0 35px 0}100%{inset:0 35px 35px 0}}"
+    );
 }

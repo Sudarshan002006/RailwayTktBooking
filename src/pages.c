@@ -522,6 +522,11 @@ static void city_banner(App *a, Request *req, Response *res, const char *title, 
 }
 
 /* A small rangoli: eight petals around a dot, used as a section divider */
+/* Animated "luma" loader (two outlines chasing around a square) */
+static void luma(Response *res) {
+    S("<div class=\"luma\" role=\"img\" aria-label=\"Loading\"><span></span><span></span></div>");
+}
+
 static void ornament(Response *res) {
     int i;
     S("<div class=\"orn\" aria-hidden=\"true\"><svg viewBox=\"-20 -20 40 40\" fill=\"none\" stroke=\"currentColor\" "
@@ -588,7 +593,7 @@ static void error_page(App *a, Request *req, Response *res, int status,
     banner(a, req, res, title, "Off the tracks", title, msg, "/art/night.svg?v=" ART_V);
     S("<div class=\"card empty\"><img src=\"/art/train.svg?v=2\" alt=\"\" width=\"1220\" height=\"124\" "
       "style=\"aspect-ratio:auto;object-fit:contain\">");
-    ornament(res);
+    luma(res);
     S("<h2>This train has left the station</h2><p class=\"sub\">Head back to the home page to search again, "
       "or check a ticket with its PNR.</p>"
       "<div class=\"row\" style=\"justify-content:center\"><a class=\"btn\" href=\"/\">Back to home</a>"
@@ -1769,7 +1774,7 @@ static void page_pnr(App *a, Request *req, Response *res) {
     }
     if (b == NULL) {
         S("<div class=\"card empty\">");
-        ornament(res);
+        luma(res);
         S("<h2>Track any ticket</h2><p class=\"sub\">Type the 10-digit PNR printed on a ticket to see every "
           "passenger&rsquo;s booking status and current berth. Names stay private on this public page.</p>"
           "<div class=\"row\" style=\"justify-content:center\"><a class=\"btn ghost\" href=\"/mybookings\">My trips</a>"
@@ -1812,6 +1817,7 @@ static void page_mybookings(App *a, Request *req, Response *res) {
     }
     if (n == 0) {
         S("<div class=\"card empty\">");
+        luma(res);
         city_img(res, "Agra", NULL);
         S("<h2>No trips yet</h2><p class=\"sub\">Your tickets show up here after you book &mdash; with the PDF, "
           "live status and one-tap cancellation.</p><div class=\"row\" style=\"justify-content:center\">"
