@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -std=c99 -Wall -Wextra -Wpedantic -O2 -Iinclude
-SRCS    = src/main.c src/util.c src/sha256.c src/rail.c src/auth.c src/store.c \
+SRCS    = src/main.c src/util.c src/sha256.c src/rail.c src/auth.c src/store.c src/db.c \
           src/server.c src/style.c src/art.c src/pdf.c src/pages.c
 HDRS    = $(wildcard include/*.h)
 
